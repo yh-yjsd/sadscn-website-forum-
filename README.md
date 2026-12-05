@@ -10,6 +10,7 @@
 它的重点不是功能多，而是**在小机器上把安全边界做扎实**：所有用户内容以 AES-256-GCM 密文落盘，密文列之外只保留不可逆的 HMAC 盲索引；密钥缺失或与数据库不匹配时拒绝启动；管理岗强制两步验证。
 
 - 完整使用说明（面向普通用户）：[`docs/使用指南.md`](docs/使用指南.md)，站内也渲染为「指南」页面（`/about`）
+- 技术文档站：<https://docs90.sadscn.com>（源码在 `docs/`，GitHub Pages 托管，含架构 / 部署 / 参考 / 安全 / FAQ）
 - 设计依据：仓库根目录的 `小型论坛设计与实现方案.md`（v7）
 
 ---
@@ -116,7 +117,7 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `SECRET_KEY` | 随机临时值 | 会话与 CSRF 签名；未设置时启动会警告，仅适合本地调试 |
-| `DATA_ENC_KEY` | 无 | 字段加密主密钥（64 位 hex）；缺失或与库内指纹不符则拒绝启动 |
+| `DATA_ENC_KEY` | 无 | 字段加密主密钥（64 位 hex）；缺失或与库内自检值不符则拒绝启动 |
 | `BIDX_KEY` | 无 | 盲索引 HMAC 密钥（64 位 hex） |
 | `OWNER_INIT_PASSWORD` | 无 | `init_db.py` 创建站主时使用 |
 | `SITE_NAME` | `豆浆论坛` | 站名，显示在标题与页眉 |
@@ -171,7 +172,11 @@ app/
   templates/      Jinja2 模板（含 base 与宏、深色模式、沙箱卡片）
   static/         style.css / main.js / default-avatar.svg
 docs/
-  使用指南.md      用户手册，同时由 /about 渲染
+  使用指南.md      用户手册（同时由站内 /about 渲染）
+  index.html       技术文档站首页（GitHub Pages 源目录）
+  architecture.html  architecture / security / reference / deployment / guide / faq 等分页
+  assets/          site.css / site.js（无构建、无外部 CDN）
+  CNAME            自定义域名 docs90.sadscn.com
 init_db.py        建表 + 站主 + 初始版块
 run.py            Waitress 启动
 bootstrap.py      本地 .deps/ 引导（可选，不存在时无副作用）
@@ -179,6 +184,7 @@ rotate_keys.py    密钥在线轮换（全量重加密 + 盲索引重建 + 上�
 reset_2fa.py      站主 2FA 应急重置（本机执行，写 audit.log）
 verify.py         端到端验收（160 项）
 verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始化幂等）
+check_docs.py     文档站自检：内部链接、标签闭合、样式脚本引用
 ```
 
 ---
@@ -204,7 +210,7 @@ verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始�
 
 因为密文无法直接比较，用户名/昵称/邮箱额外存一列 `*_bidx`：`HMAC-SHA256(BIDX_KEY, 规范化值)`。它只能回答"是否同一个人"，不能反推原文——登录、@提及、唯一性校验都走盲索引。
 
-启动时校验 `meta.enc_check`：用当前密钥加密一段固定串，与库里的指纹比对，不匹配直接 `RuntimeError` 拒绝启动，避免"用错密钥悄悄写坏数据"。
+启动时校验 `meta.enc_check`：库里存的是固定串的密文，启动时用当前密钥解密并与明文比对，不匹配直接 `RuntimeError` 拒绝启动，避免"用错密钥悄悄写坏数据"。
 
 ### 密钥轮换
 
@@ -215,7 +221,9 @@ verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始�
 | 能力 | member | contributor | admin | owner |
 |------|:------:|:-----------:|:-----:|:-----:|
 | 发帖 / 回帖 / @ / 收藏 | ✓ | ✓ | ✓ | ✓ |
-| 头衔与颜色 / 自定义背景 | — | ✓ | ✓ | ✓ |
+| 头衔与颜色 | — | ✓ | ✓ | ✓ |
+| 全站背景（颜色 / 图片） | — | ✓ | ✓ | ✓ |
+| 个人主页背景 | ✓ | ✓ | ✓ | ✓ |
 | 举报处理 / 置顶加精 / 下架卡片 / 发帖限额 | — | — | ✓ | ✓ |
 | 开号 / 封禁 / 改角色 / 重置密码 | — | — | — | ✓ |
 | 强制 2FA | — | — | ✓ | ✓ |
@@ -260,8 +268,8 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 
 - **楼层**：主题正文即 1 楼，回复从 2 楼开始；楼层号在事务内 `max(floor)+1`，`UNIQUE(topic_id, floor)` 冲突时重试一次；软删除保留占位、楼号不重排。
 - **通知**：`UNIQUE(user_id, post_id)` + 代码层查重覆盖"首楼"（主题正文不是 `posts` 行，因此通知表额外有可空 `topic_id`）。
-- **搜索**：内容加密，无法建全文索引，改为应用内解密扫描（最近 5000 条，命中最多 100 个主题）。
-- **限速**：登录失败、TOTP 失败、发帖间隔、举报次数都用单进程内存滑动窗口；多进程部署时需改用 Nginx `limit_req`。
+- **搜索**：内容加密，无法建全文索引，改为应用内解密扫描（最新 5000 个主题；命中不足 100 时再扫描最新 5000 条回复，最终最多返回 100 个主题）。
+- **限速**：登录失败、TOTP 失败、发帖间隔走单进程内存滑动窗口（窗口长度在 `helpers.py` 的 `LOGIN_WINDOW` / `TOTP_WINDOW`），举报次数则是按自然日查库计数；多进程部署时登录/发帖限速需改用 Nginx `limit_req`。
 - **迁移**：`_startup_checks()` 里 `create_all()` → `_ensure_schema()`，老库只做 `ALTER TABLE ADD COLUMN` 和 `CREATE INDEX IF NOT EXISTS`，不重建表、不动数据。
 
 ---
@@ -309,10 +317,12 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/about` | GET | 使用指南（渲染 `docs/使用指南.md`） | 登录 |
 | `/report` | POST | 举报 | 登录 |
 | `/sandbox/<cid>` | GET | 代码卡片沙箱 | 登录 |
-| `/attachment/<aid>` | GET | 鉴权解密输出附件 | 登录（作者/管理岗或公开） |
-| `/login`、`/login/2fa`、`/logout` | GET/POST | 登录与两步验证 | 公开 / 登录 |
+| `/attachment/<aid>` | GET | 解密输出附件 | 登录（任意已登录用户，附件 id 可枚举，取舍见安全页） |
+| `/login`、`/login/2fa` | GET/POST | 登录与两步验证 | 公开 |
+| `/logout` | GET | 退出 | 登录 |
 | `/activate/<token>`、`/forgot`、`/reset/<token>` | GET/POST | 激活、找回 | 公开 |
-| `/settings/password`、`/settings/2fa`、`/settings/profile`、`/settings/name` | GET/POST | 个人设置 | 登录 |
+| `/settings/password`、`/settings/profile`、`/settings/name` | GET/POST | 个人设置、改名 | 登录 |
+| `/settings/2fa` | GET/POST | 绑定 / 重置自己的 2FA | 登录（仅管理岗可提交，普通会员 403） |
 
 ### 接口（JSON）
 
@@ -400,7 +410,7 @@ python verify_ops.py    # 10 项运维检查（需先跑 verify.py）
 [Service]
 User=forum
 WorkingDirectory=/opt/forum
-EnvironmentFile=/opt/forum/.env      # 权限 600，root 持有
+EnvironmentFile=/opt/forum/.env      # 权限 600，属主为运行服务的用户（如 forum）
 ExecStart=/opt/forum/venv/bin/python /opt/forum/run.py
 Restart=always
 ```

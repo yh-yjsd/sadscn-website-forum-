@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>架构与实现要点 · 豆浆论坛技术文档</title>
+<meta name="description" content="豆浆论坛架构详解：应用工厂与蓝图、登录墙与请求流水线、AES-256-GCM 字段加密与 HMAC 盲索引、启动密钥自检与在线轮换、权限模型、名称体系、发帖限额、Markdown 白名单、代码卡片沙箱、解密搜索与 SQLite 轻量迁移。">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./assets/site.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html">豆浆论坛<span>技术文档</span></a>
+    <nav class="nav">
+      <a href="./index.html">概览</a>
+      <a href="./architecture.html">架构</a>
+      <a href="./getting-started.html">上手</a>
+      <a href="./deployment.html">部署</a>
+      <a href="./reference.html">参考</a>
+      <a href="./security.html">安全</a>
+      <a href="./guide.html">指南</a>
+      <a href="./faq.html">FAQ</a>
+      <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色">🌓</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<article>
+<h1>架构与实现要点</h1>
+<p class="subtitle">从一次请求进入应用，到密文落盘、搜索与迁移：按数据流顺序拆解 <code>app/</code> 下的实现，所有结论以仓库代码为准。</p>
+<nav class="toc">
+  <strong>本页目录</strong>
+  <ol>
+    <li><a href="#pipeline">请求流水线与登录墙</a> · <a href="#factory">应用工厂与蓝图</a> · <a href="#encryption">字段级加密</a></li>
+    <li><a href="#bidx">HMAC 盲索引</a> · <a href="#keycheck">启动密钥自检</a> · <a href="#rotation">密钥轮换</a></li>
+    <li><a href="#permissions">权限模型</a> · <a href="#names">名称体系</a> · <a href="#limits">发帖限额</a></li>
+    <li><a href="#render">内容渲染与 XSS</a> · <a href="#sandbox">代码卡片沙箱</a></li>
+    <li><a href="#floors">楼层、软删除与通知</a> · <a href="#search">解密搜索的取舍</a> · <a href="#migration">SQLite 轻量迁移</a></li>
+  </ol>
+</nav>
+
+<h2 id="pipeline">请求流水线与登录墙</h2>
+<p>生产入口是 <code>run.py</code>：Waitress 监听 <code>127.0.0.1:8000</code>（默认 4 线程），TLS 由 Nginx 终止；<code>TRUST_PROXY=1</code> 时用 <code>ProxyFix</code> 修正 scheme/host/IP，避免把反代地址当成客户端地址。</p>
+<pre><code>请求 → CSRF 校验（Flask-WTF，非安全方法） → 登录墙（before_request） → 蓝图视图 → Jinja2 渲染 → 安全响应头（after_request）
+                   ├─ 未登录：跳 /login?next=…（半登录 2FA 会话只放行 /login/2fa）
+                   ├─ 已封禁：清会话并退出，回登录页
+                   ├─ 需改密：只放行改密页
+                   └─ 管理岗未绑 TOTP：只放行绑定页</code></pre>
+<p>登录墙写在 <code>app/__init__.py::_register_hooks</code>，是“默认拒绝”的白名单：<code>OPEN_ENDPOINTS</code> 只含 <code>auth.login</code>、<code>auth.login_2fa</code>、<code>auth.activate</code>、<code>auth.forgot</code>、<code>auth.reset</code> 与 <code>static</code>；其余端点一律要求 <code>current_user.is_authenticated</code> 且账号 <code>is_active</code>。</p>
+<ul>
+<li>每个受保护请求都重查 <code>is_active</code>，封禁后既有会话在下一次请求即被 <code>logout_user()</code> + <code>session.clear()</code> 踢出；</li>
+<li>强制改密与强制绑定 2FA 通过 <code>ALWAYS_ALLOWED</code>（<code>auth.logout</code>、<code>static</code>）+ 目标端点本身放行，其余全部重定向到对应页面；</li>
+<li><code>after_request</code> 统一补 <code>X-Content-Type-Options: nosniff</code>、<code>X-Frame-Options: SAMEORIGIN</code>、<code>Referrer-Policy: same-origin</code>（用 <code>setdefault</code>，不覆盖视图自定义值）；</li>
+<li>错误处理覆盖 400/403/404/413/429/500：<code>/api/</code> 前缀返回 JSON，其余渲染 <code>error.html</code>，500 额外记堆栈；</li>
+<li>全局上限 <code>MAX_CONTENT_LENGTH=22&nbsp;MB</code>，会话永久有效期 7 天，<code>session_protection="strong"</code>。</li>
+</ul>
+
+<h2 id="factory">应用工厂与蓝图分层</h2>
+<p><code>create_app()</code> 的固定顺序：加载 <code>Config</code> → 建目录（<code>UPLOAD_DIR</code>、<code>DB_PATH</code>）→ 日志 → <code>db.init_app</code> → SQLite PRAGMA 事件 → <code>login_manager</code> / <code>csrf</code> → <code>ProxyFix</code> → 注册蓝图 → 钩子 → 模板过滤器 → 错误页 → <code>_startup_checks()</code>。扩展单例集中在 <code>app/extensions.py</code>，避免循环导入。</p>
+<table>
+<thead><tr><th>蓝图 / 文件</th><th>职责</th><th>URL 前缀</th></tr></thead>
+<tbody>
+<tr><td><code>auth.py</code></td><td>登录退出、2FA、激活与找回、改密、改名、个人设置（头像/头衔/背景）</td><td>无</td></tr>
+<tr><td><code>forum.py</code></td><td>版块、主题、楼层、编辑、软删除、收藏、草稿、通知、搜索、<code>/about</code> 指南、个人主页、沙箱、举报</td><td>无</td></tr>
+<tr><td><code>admin.py</code></td><td>后台：举报处理、版块、置顶加精、头像重置、卡片下架、发帖限额、账号管理</td><td><code>/admin</code></td></tr>
+<tr><td><code>api.py</code></td><td>JSON：点赞、上传、草稿、代码卡片、通知未读/已读</td><td><code>/api</code></td></tr>
+<tr><td><code>attachment.py</code></td><td>附件鉴权解密输出（inline/download、<code>nosniff</code>）</td><td>无</td></tr>
+</tbody></table>
+<p>模板侧由 <code>_register_template_helpers()</code> 注册过滤器 <code>markdown / excerpt / fmt_time / humanize / duration / is_hex_color</code>；上下文处理器注入 <code>unread_count</code>、<code>reports_pending</code>、<code>CODECARD_MIN_ROLE</code>、<code>REPORT_REASONS</code>，页头未读角标因此不必在视图里重复查询。</p>
+
+<h2 id="encryption">字段级加密：Encrypted 类型</h2>
+<p><code>models.Encrypted</code> 是 SQLAlchemy <code>TypeDecorator</code>（<code>impl=LargeBinary</code>）：<code>process_bind_param</code> 把字符串按 UTF-8 编码后加密，<code>process_result_value</code> 解密回字符串，业务代码读到的始终是普通 <code>str</code>。</p>
+<pre><code>nonce = os.urandom(12)
+blob  = nonce + AESGCM(DATA_ENC_KEY).encrypt(nonce, plaintext, None)   # 落盘
+plain = AESGCM(DATA_ENC_KEY).decrypt(blob[:12], blob[12:], None)      # 读出
+# AAD 为 None；密文被篡改或密钥不符时抛 cryptography 的 InvalidTag</code></pre>
+<table>
+<thead><tr><th>表</th><th>加密列（均带 <code>_enc</code> 后缀）</th></tr></thead>
+<tbody>
+<tr><td><code>users</code></td><td>用户名、昵称、邮箱、头衔、TOTP 密钥（<code>username_enc</code> / <code>nickname_enc</code> / <code>email_enc</code> / <code>title_enc</code> / <code>totp_secret_enc</code>）</td></tr>
+<tr><td><code>topics</code> / <code>posts</code></td><td>标题与正文 / 回复正文</td></tr>
+<tr><td><code>drafts</code></td><td>草稿标题与正文</td></tr>
+<tr><td><code>attachments</code></td><td>附件原始文件名</td></tr>
+<tr><td><code>code_cards</code></td><td>HTML / CSS / JS 三段代码</td></tr>
+<tr><td><code>reports</code></td><td>举报补充说明、处理备注</td></tr>
+</tbody></table>
+<p>上传文件本体也用同一把 <code>DATA_ENC_KEY</code> 整体加密后写入 <code>UPLOAD_DIR</code>（<code>api.upload</code>），磁盘上没有明文图片；附件在库里的文件名是随机 <code>stored_name</code>，原名加密保存。</p>
+<div class="note"><strong>为什么密文无法比较</strong>每次写入都生成随机 nonce，同一明文两次加密结果不同；因此 <code>ORDER BY</code>、<code>LIKE</code>、<code>GROUP BY</code>、密文唯一约束都无从下手。唯一性与精确查找必须另建盲索引，跨表检查也只能在应用层做。</div>
+
+<h2 id="bidx">HMAC 盲索引</h2>
+<p>每个需要精确匹配的加密字段旁挂一列盲索引：<code>username_bidx</code>、<code>nickname_bidx</code>、<code>email_bidx</code>，均为 64 位 hex 且带唯一约束（昵称/邮箱允许 NULL）。</p>
+<pre><code>def blind_index(value: str) -&gt; str:
+    normalized = (value or "").strip().lower()
+    return hmac.new(BIDX_KEY, normalized.encode("utf-8"), hashlib.sha256).hexdigest()</code></pre>
+<p>规范化只做去首尾空格 + 小写，因此<strong>大小写不敏感</strong>：<code>Alice</code> 与 <code>alice</code> 撞同一个盲索引，开号与改名时被判重。</p>
+<ul>
+<li>能回答：这个用户名/昵称/邮箱是否存在、登录凭据对应哪个账号、@提及指向谁、昵称是否与别人的用户名冲突；</li>
+<li>不能回答：前缀/模糊搜索、按字母排序、反推原文（没有 <code>BIDX_KEY</code> 时）；</li>
+<li>登录入口 <code>User.find_by_login()</code> 先查用户名盲索引、再查昵称盲索引；<code>find_by_username / find_by_nickname / find_by_email</code> 全部只走盲索引，从不做密文比较；</li>
+<li>确定性带来的代价：相同输入永远得到相同索引，持有 <code>BIDX_KEY</code> + 数据库的一方可以对常见名字/邮箱做字典比对。</li>
+</ul>
+
+<h2 id="keycheck">启动密钥自检：meta.enc_check</h2>
+<p>首次启动把固定串 <code>b"mini-forum key check v1"</code> 用当前 <code>DATA_ENC_KEY</code> 加密，hex 写入 <code>meta(key="enc_check")</code>；之后每次 <code>create_app()</code> 都解密该值并与固定串比对。</p>
+<pre><code>row = db.session.get(Meta, "enc_check")
+if row is None:
+    db.session.add(Meta(key="enc_check", value=key_check_value()))
+elif not key_check_valid(row.value):
+    raise RuntimeError("DATA_ENC_KEY 与数据库不匹配：拒绝启动。…")</code></pre>
+<ul>
+<li><code>key_check_valid()</code> 捕获所有异常并返回 <code>False</code>，密钥错误（GCM 的 <code>InvalidTag</code>）表现为“拒绝启动”，而不是静默用错密钥写坏数据；</li>
+<li><code>crypto._load_key()</code> 在取用任何密钥时校验：必须存在、是合法 hex、且为 32 字节（64 位 hex）；缺失直接 <code>RuntimeError</code>；</li>
+<li><code>SECRET_KEY</code> 缺失不致命：<code>Config</code> 生成临时随机值并置 <code>DEV_INSECURE_SECRET</code>，启动日志告警，但每次重启都会让旧会话与 CSRF token 失效；</li>
+<li>自检与建表放在同一处 <code>_startup_checks()</code>：<code>create_all()</code> → 轻量迁移 → 密钥校验，顺序固定。</li>
+</ul>
+
+<h2 id="rotation">密钥轮换</h2>
+<p><code>rotate_keys.py</code> 不经过 Flask，直接用 <code>sqlite3</code> 连接数据库，把 7 张表的密文列全部用新密钥重写，并重建盲索引与 <code>enc_check</code>。</p>
+<pre><code>OLD_DATA_ENC_KEY=… NEW_DATA_ENC_KEY=… \
+OLD_BIDX_KEY=… NEW_BIDX_KEY=… \
+python rotate_keys.py</code></pre>
+<ol>
+<li><code>BEGIN IMMEDIATE</code> 单事务：7 张表逐行 <code>decrypt(old) → encrypt(new)</code>，任何一步异常即 <code>rollback</code>，不会出现半新半旧；</li>
+<li>用新密文解出用户名/昵称/邮箱明文，按新 <code>BIDX_KEY</code> 重算三列盲索引，否则登录查找会全部失效；</li>
+<li>更新 <code>meta.enc_check</code> 为新密钥的自检值；</li>
+<li>上传文件先写到 <code>UPLOAD_DIR/.rotate-&lt;uuid&gt;/</code> 暂存（同一文件系统），数据库提交成功后再 <code>os.replace</code> 原子覆盖；提交前失败只清理暂存目录，原文件不动；</li>
+<li>收尾：更新 <code>.env</code> 两把新密钥 → 重启 → 启动自检通过 → 抽查登录/发帖/搜索/2FA/举报详情 → 确认后再销毁旧密钥备份。</li>
+</ol>
+<div class="warn"><strong>轮换前必须做的事</strong>先 <code>sqlite3 forum.db ".backup …"</code> 并打包 <code>uploads/</code>；新密钥另存离线介质。数据库提交与文件替换之间若进程被杀，会出现“库已新、文件仍旧”的窗口——旧密钥要保留到抽查通过为止。<code>SECRET_KEY</code> 不在此脚本范围内，换它等于让全体用户重新登录。</div>
+
+<h2 id="permissions">权限模型</h2>
+<p>角色只有四级：<code>ROLE_RANK = member 1 / contributor 2 / admin 3 / owner 4</code>，“管理岗”指 admin + owner。判断由服务端装饰器（<code>admin_required</code>、<code>owner_required</code>）与 <code>can_modify()</code>（作者本人或管理岗）执行。</p>
+<table>
+<thead><tr><th>能力</th><th>member</th><th>contributor</th><th>admin</th><th>owner</th></tr></thead>
+<tbody>
+<tr><td>浏览 / 发帖 / 回帖 / @提及 / 点赞 / 收藏 / 举报</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>头衔与颜色、全站个人背景（蓝色系仅管理岗可拥有）</td><td>—</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>个人主页背景图</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>代码卡片（受 <code>CODECARD_MIN_ROLE</code> 控制，默认 member）</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>举报处理 / 版块 / 置顶加精 / 下架卡片 / 头像重置 / 发帖限额</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
+<tr><td>开号 / 封禁 / 改角色 / 重置密码 / 重置他人 2FA</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
+<tr><td>强制 TOTP 两步验证（<code>TFA_ROLES</code> 必绑）</td><td>—</td><td>—</td><td>必绑</td><td>必绑</td></tr>
+</tbody></table>
+<ul>
+<li>站主账号行写保护：任何后台接口都不能封禁、降级、改头衔或重置站主 2FA；站主自身也不受发帖限额约束；</li>
+<li>蓝色系头衔是服务端规则而非前端隐藏：<code>is_blue_family()</code> 判定 HSV 色相 0.5~0.75（180°~270°）且饱和度 ≥0.2，只有管理岗能拥有，且设置者必须是本人或站主；</li>
+<li>降级为 member 时同时清空头衔与头衔颜色；<code>admin_required</code> 对 <code>/admin/*</code> 逐路由二次校验，不依赖模板菜单是否渲染。</li>
+</ul>
+
+<h2 id="names">名称体系</h2>
+<table>
+<thead><tr><th>项</th><th>规则</th></tr></thead>
+<tbody>
+<tr><td>用户名</td><td><code>^[A-Za-z0-9][A-Za-z0-9-]{0,30}[A-Za-z0-9]$</code>，2~32 位，首尾必须是字母或数字；登录标识</td></tr>
+<tr><td>昵称</td><td><code>^[A-Za-z0-9_\-\u4e00-\u9fa5]{2,20}$</code>，2~20 位（中文/字母/数字/下划线/连字符），可留空；展示名</td></tr>
+<tr><td>展示</td><td><code>User.display_name = 昵称 or 用户名</code>，界面只显示昵称；个人主页与后台额外标 <code>@用户名</code></td></tr>
+<tr><td>唯一性</td><td>跨表唯一：昵称不能等于别人的用户名，反之亦然；开号、改名、@提及都先在盲索引上查重</td></tr>
+<tr><td>改名额度</td><td>滚动 5 个自然月内共 2 次，用户名与昵称共用；同时改两项消耗 2 次</td></tr>
+<tr><td>改名条件</td><td>必须验证当前密码；<code>name_changes</code> 只记“谁、改了哪项、何时”，不存旧名明文</td></tr>
+</tbody></table>
+<p>窗口用 <code>minus_months()/plus_months()</code> 按自然月回退（月末自动截断到当月最后一天），<code>name_change_state()</code> 返回已用/剩余/下次可改时间；额度不足时整次拒绝，不会出现“改了一半”。并发撞名由 <code>*_bidx</code> 唯一索引兜底，<code>IntegrityError</code> 回滚后提示换名。</p>
+
+<h2 id="limits">发帖限额</h2>
+<p><code>post_limits</code> 表按「用户 × 版面」保存规则：<code>board_id</code> 为空表示全站兜底；<code>(user_id, board_id)</code> 唯一，而 SQLite 把 NULL 视为互不相等，因此另建 <code>WHERE board_id IS NULL</code> 的部分唯一索引，保证每人只有一条全站规则。</p>
+<ul>
+<li>后台可填：1~10000 帖，时间窗 1 分钟 ~ 90 天（<code>60 ~ 7,776,000</code> 秒），可停用；</li>
+<li>计数口径：主题 + 回复都算一帖，窗口内按 <code>Topic.created_at</code> / <code>Post.created_at</code> 统计，<strong>不排除已软删除内容</strong>（删帖不能重置额度）；版面规则按主题所属版面过滤回复；</li>
+<li>优先级：命中版面的启用规则 &gt; 全站启用规则；停用规则直接跳过；</li>
+<li>拦截点：<code>new_topic</code> 与 <code>reply</code> 在正文校验之后、写库之前调用 <code>quota_state()</code> / <code>block_message()</code>，提示范围、规则文案、已发数量和“预计何时可再发（UTC）”；</li>
+<li>展示：发帖页与主题回帖框都渲染剩余额度，<code>reply_quota</code> 随主题页一起下发；</li>
+<li>管理权限：站主不受限、也不可被设限；管理岗的限额只有站主能设；管理员只能给普通账号设。</li>
+</ul>
+<div class="note"><strong>两道独立的闸</strong>配额之外还有单进程内存限速 <code>POST_INTERVAL_SECONDS=15</code>：同一用户 15 秒内只能发一帖，与配额互不替代。</div>
+
+<h2 id="render">内容渲染与 XSS</h2>
+<p>渲染链固定：<code>markdown.Markdown(extensions=["extra", "sane_lists", "nl2br"])</code> → <code>bleach.clean()</code> 白名单 → <code>_link_mentions()</code> 后处理，最终以 <code>Markup</code> 交给模板的 <code>|markdown</code> 过滤器。</p>
+<ul>
+<li>标签白名单：<code>p br hr strong em del ins blockquote code pre a ul ol li h1~h6 table thead tbody tr th td img span sup sub</code>；</li>
+<li>属性白名单：<code>a[href,title,rel]</code>、<code>img[src,alt,title]</code>、<code>code[class]</code>、<code>span[class]</code>、<code>th/td[align]</code>，协议仅 <code>http / https / mailto</code>，<code>strip=True</code> 丢弃非法标签并清除注释；</li>
+<li>@提及在<strong>清洗后的 HTML 文本节点</strong>上匹配 <code>@([A-Za-z0-9_\u4e00-\u9fa5-]{2,32})</code>，解析成功才替换成站内 <code>/user/&lt;id&gt;</code> 链接，并跳过 <code>&lt;pre&gt;/&lt;code&gt;/&lt;a&gt;</code> 内部，避免把代码里的 @ 也变成链接；</li>
+<li>标题、昵称等其余字段全部走 Jinja2 自动转义；除 Markdown 过滤器外没有任何 <code>|safe</code> 输出用户文本。</li>
+</ul>
+
+<h2 id="sandbox">代码卡片沙箱</h2>
+<p>用户 HTML/CSS/JS 保存在 <code>code_cards</code> 的加密列中，只在独立路由 <code>/sandbox/&lt;cid&gt;</code> 输出；帖子里的展示入口是 <code>&lt;iframe sandbox="allow-scripts"&gt;</code>，刻意<strong>不加</strong> <code>allow-same-origin</code>。</p>
+<pre><code>default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
+img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'</code></pre>
+<ul>
+<li>同一组指令同时出现在响应头 <code>Content-Security-Policy</code> 与文档内 <code>&lt;meta http-equiv&gt;</code>，另加 <code>X-Content-Type-Options: nosniff</code>、<code>Cache-Control: no-store</code>；</li>
+<li>效果：脚本在唯一不透明源里运行，读不到论坛 Cookie/登录态；<code>connect-src 'none'</code> 断网、<code>form-action 'none'</code> 禁止提交、<code>base-uri 'none'</code> 防改写相对地址，图片仅允许 <code>data:/blob:</code> 内联；</li>
+<li>创建接口 <code>/api/codecard</code>：角色 ≥ <code>CODECARD_MIN_ROLE</code>、每 60 秒最多 5 个、HTML+CSS+JS 总字节 ≤ 50&nbsp;KB，且只能挂在自己的主题/楼层（管理岗例外）；</li>
+<li>下架只置 <code>is_disabled</code>，沙箱路由对已下架卡片返回 404，原代码保留备查。</li>
+</ul>
+
+<h2 id="floors">楼层、软删除与通知</h2>
+<p>主题正文就是 1 楼，回复从 2 楼开始。回帖在事务里取 <code>max(Post.floor)+1</code> 写库，<code>UNIQUE(topic_id, floor)</code> 冲突时回滚重试一次，仍失败则提示“楼层冲突”。</p>
+<ul>
+<li>软删除：主题/回复只置 <code>is_deleted</code>。主题详情对已删主题 404，列表过滤已删；回复保留行与楼号，<code>reply_count</code> 减一，楼号永不重排；</li>
+<li>已删除内容仍留在库中，因此举报的 <code>target_type + target_id</code>（逻辑外键）事后仍可回溯，管理后台会标出“内容不存在/已删除”；</li>
+<li>通知去重由两处保证：<code>UNIQUE(user_id, post_id)</code> 与 <code>UNIQUE(user_id, report_id)</code>；但主题首楼的 <code>post_id</code> 为 NULL（SQLite 下 NULL 互不相等），所以 <code>notify_mentions()</code> 额外用 <code>topic_id + post_id IS NULL</code> 查重；</li>
+<li><code>notify_mentions()</code> 不通知自己、不通知已停用账号；同一楼层编辑后重复 @ 不会产生第二条；</li>
+<li>举报会通知所有在职 admin/owner（举报人自己是管理岗时跳过自己）；<code>Notification.url</code> 按 <code>post_id</code> / <code>topic_id</code> / <code>report_id</code> 生成跳转地址，未读数由上下文处理器与 <code>/api/notifications/unread</code> 提供。</li>
+</ul>
+
+<h2 id="search">解密搜索的取舍</h2>
+<p>密文列无法建全文索引，<code>/search</code> 采用应用内解密扫描：先取最新 5000 个主题，命中 <code>title/content</code> 的小写子串即记为主题命中；主题命中不足 100 个时，再扫最新 5000 条回复的正文补齐。最终最多返回 100 个主题，按 <code>last_reply_at</code> 排序，并显示本次扫描条数。</p>
+<ul>
+<li>优点：零额外索引、明文不出进程、不需要外部搜索服务；</li>
+<li>代价：每次查询 O(n) 解密 + 子串匹配，数据量大时明显变慢；无相关度排序、无分词/模糊匹配；超出扫描上限的旧内容搜不到；</li>
+<li>同样的“先解密再过滤”也出现在后台：<code>/admin/limits</code> 的关键字搜索是在 Python 里遍历用户后匹配用户名/昵称；</li>
+<li>若未来要提速，必须引入会泄露词频或明文的外部索引——这与“数据库泄露不等于内容泄露”的边界直接冲突，需要重新权衡。</li>
+</ul>
+
+<h2 id="migration">SQLite 轻量迁移</h2>
+<p>每条 SQLite 连接经 SQLAlchemy <code>connect</code> 事件执行 <code>PRAGMA foreign_keys=ON</code> 与 <code>PRAGMA journal_mode=WAL</code>；引擎带 <code>timeout=15</code> 与 <code>pool_pre_ping</code>，适合单机单写入者。</p>
+<pre><code>db.create_all()                  # 新表由模型自动建
+_ensure_schema()                 # 老库只做 ALTER TABLE ADD COLUMN / CREATE INDEX IF NOT EXISTS
+PRAGMA table_info(users)         # 探测 nickname_enc / nickname_bidx
+→ 缺列 ADD COLUMN，并补建 ux_users_nickname_bidx 唯一索引
+→ CREATE INDEX IF NOT EXISTS idx_topics_author_time / idx_posts_author_time</code></pre>
+<ul>
+<li>约定：新表改 <code>models.py</code> 靠 <code>create_all()</code>；给已存在的表加列必须写进 <code>_ensure_schema()</code>，只加列/加索引，不重建表、不动数据；</li>
+<li><code>rotate_keys.py</code> 自带同样的昵称补列逻辑，保证老库也能直接轮换；</li>
+<li>备份用 <code>sqlite3 forum.db ".backup …"</code> 取一致性快照，WAL 文件无需单独拷贝；<code>verify_ops.py</code> 覆盖“旧密钥拒绝启动、轮换后可读、初始化幂等”。</li>
+</ul>
+<p>相关页面：<a href="./security.html">安全模型</a> · <a href="./reference.html">数据模型与路由总表</a> · <a href="./deployment.html">部署与运维</a> · <a href="./getting-started.html">安装与配置</a></p>
+</article>
+</main>
+
+<footer class="footer">
+  <span>豆浆论坛技术文档 · MIT License</span>
+  <span>
+    <a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a> ·
+    <a href="./使用指南.md">Markdown 版用户手册</a>
+  </span>
+</footer>
+<script src="./assets/site.js"></script>
+</body>
+</html>

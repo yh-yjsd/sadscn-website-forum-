@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>概览 · 豆浆论坛技术文档</title>
+<meta name="description" content="豆浆论坛（Flask + SQLite 私密论坛）技术文档：架构、加密、部署、参考、安全与用户指南。">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./assets/site.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html">豆浆论坛<span>技术文档</span></a>
+    <nav class="nav">
+      <a href="./index.html">概览</a>
+      <a href="./architecture.html">架构</a>
+      <a href="./getting-started.html">上手</a>
+      <a href="./deployment.html">部署</a>
+      <a href="./reference.html">参考</a>
+      <a href="./security.html">安全</a>
+      <a href="./guide.html">指南</a>
+      <a href="./faq.html">FAQ</a>
+      <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色">🌓</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>豆浆论坛</h1>
+    <p class="lead">
+      一个小规模、私密、全站登录可见的论坛。Flask + SQLite 服务端渲染，无前端构建步骤；
+      标题、正文、昵称、邮箱等全部以 AES-256-GCM 密文落盘，管理岗强制绑定两步验证。
+      这套文档面向三类读者：<strong>部署者</strong>、<strong>二次开发者</strong>、<strong>站点用户</strong>。
+    </p>
+    <div class="badges">
+      <span class="badge">Python 3.11+</span>
+      <span class="badge">Flask 3.0</span>
+      <span class="badge">SQLite · WAL</span>
+      <span class="badge accent">字段级加密</span>
+      <span class="badge">单机 1 核 1G 可跑</span>
+      <span class="badge gold">MIT</span>
+    </div>
+    <div class="actions">
+      <a class="btn btn-primary" href="./getting-started.html">10 分钟跑起来</a>
+      <a class="btn" href="./architecture.html">看架构与加密</a>
+      <a class="btn" href="./guide.html">普通用户手册</a>
+    </div>
+  </section>
+
+  <h2>文档索引</h2>
+  <div class="grid">
+    <a class="card" href="./architecture.html">
+      <div class="kicker">Architecture</div>
+      <h3>架构与实现要点</h3>
+      <p>请求流水线、字段级加密与盲索引、密钥轮换、权限模型、名称体系、发帖限额、沙箱与 XSS 防护。</p>
+    </a>
+    <a class="card" href="./getting-started.html">
+      <div class="kicker">Getting started</div>
+      <h3>安装与配置</h3>
+      <p>依赖、三把密钥、.env 全部配置项、初始化脚本、首次登录流程、本地调试方式。</p>
+    </a>
+    <a class="card" href="./deployment.html">
+      <div class="kicker">Deployment</div>
+      <h3>部署与运维</h3>
+      <p>systemd 与 Nginx 配置、HTTPS、备份策略、密钥轮换、2FA 应急、升级与回滚。</p>
+    </a>
+    <a class="card" href="./reference.html">
+      <div class="kicker">Reference</div>
+      <h3>参考手册</h3>
+      <p>数据模型与表结构、全部页面路由与 JSON 接口、后台入口、代码内常量与模板清单。</p>
+    </a>
+    <a class="card" href="./security.html">
+      <div class="kicker">Security</div>
+      <h3>安全模型</h3>
+      <p>威胁模型、密钥管理、会话与限速、已知取舍与加固清单，以及"不要做什么"。</p>
+    </a>
+    <a class="card" href="./guide.html">
+      <div class="kicker">User guide</div>
+      <h3>用户使用指南</h3>
+      <p>面向普通会员：登录、发帖、Markdown、@提及、改名额度、发帖限额、举报与隐私。</p>
+    </a>
+    <a class="card" href="./faq.html">
+      <div class="kicker">FAQ</div>
+      <h3>常见问题</h3>
+      <p>用户与开发者两类问题：忘记密码、动态码错误、图片上传失败、迁移与升级、多进程部署。</p>
+    </a>
+  </div>
+
+  <h2>它解决什么问题</h2>
+  <p>多数论坛软件默认"数据库是可信边界"：拿到 <code>forum.db</code> 就能读到全部内容。豆浆论坛把边界前移到<strong>密钥</strong>：</p>
+  <ul>
+    <li><strong>内容加密</strong>：标题、正文、草稿、代码卡片、举报说明等敏感字段以 AES-256-GCM 加密存储，密钥只在环境变量里；</li>
+    <li><strong>可查但不可逆</strong>：需要对用户名 / 昵称 / 邮箱做精确查找，因此另存 HMAC-SHA256 盲索引，只能回答"是不是同一个人"；</li>
+    <li><strong>可运维</strong>：单机单进程、SQLite 单文件、无外部依赖；密钥可在线轮换，轮换失败不会留下半新半旧的数据；</li>
+    <li><strong>可验证</strong>：仓库自带 <code>verify.py</code>（160 项端到端检查）与 <code>verify_ops.py</code>（10 项运维检查）。</li>
+  </ul>
+
+  <h2>技术栈</h2>
+  <table>
+    <thead><tr><th>层次</th><th>选型</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td>Web</td><td>Flask 3 + Jinja2</td><td>应用工厂、蓝图、服务端渲染</td></tr>
+      <tr><td>数据</td><td>Flask-SQLAlchemy + SQLite（WAL）</td><td>ORM、单文件数据库、外键约束</td></tr>
+      <tr><td>认证</td><td>Flask-Login + Flask-WTF</td><td>会话、登录墙、CSRF 保护</td></tr>
+      <tr><td>密码学</td><td>cryptography（AES-256-GCM / HMAC-SHA256）</td><td>字段加密、盲索引、令牌哈希</td></tr>
+      <tr><td>内容</td><td>Markdown + bleach</td><td>渲染与白名单清洗、@提及后处理</td></tr>
+      <tr><td>图片</td><td>Pillow</td><td>真实格式校验、头像裁剪</td></tr>
+      <tr><td>2FA</td><td>pyotp + qrcode</td><td>TOTP 动态码与二维码</td></tr>
+      <tr><td>服务</td><td>Waitress</td><td>4 线程 WSGI，Nginx 前置</td></tr>
+    </tbody>
+  </table>
+
+  <h2>快速开始</h2>
+  <pre><code>python -m venv venv
+venv/bin/pip install -r requirements.txt     # Windows: venv\Scripts\pip install -r requirements.txt
+
+cp .env.example .env                          # 填好 SECRET_KEY / DATA_ENC_KEY / BIDX_KEY
+python -c "import secrets;print(secrets.token_hex(32))"
+
+python init_db.py                             # 建表 + 站主 + 初始版块（可重复执行）
+python run.py                                 # 默认 127.0.0.1:8000</code></pre>
+  <p>首次用 <code>owner</code> 加 <code>.env</code> 里的初始密码登录，会被强制走完「改密 → 绑定 TOTP → 抄恢复码」。完整步骤见 <a href="./getting-started.html">安装与配置</a>。</p>
+
+  <h2>目录结构</h2>
+  <pre><code>app/
+  __init__.py   应用工厂、登录墙、错误页、启动自检、SQLite PRAGMA、轻量迁移
+  config.py     配置（环境变量优先，其次 .env）
+  crypto.py     AES-256-GCM 字段加密、HMAC 盲索引、token 哈希、密钥指纹
+  models.py     全部模型 + Encrypted 透明加密列
+  names.py      用户名 / 昵称规则、5 个月滚动改名额度
+  limits.py     发帖限额：按「用户 × 版面」的滚动时间窗配额
+  helpers.py    Markdown+bleach、@提及、限速、分页、颜色校验
+  auth.py       登录 / 2FA / 激活找回 / 改密 / 个人设置 / 改名
+  forum.py      版块、主题、楼层、软删除、收藏、草稿、搜索、沙箱、举报、指南页
+  admin.py      举报处理、版块、置顶加精、头像治理、卡片下架、发帖限额、账号管理
+  api.py        点赞、上传、草稿、卡片、通知未读
+  attachment.py 鉴权解密输出
+  templates/    Jinja2 模板（含 base 与宏）
+  static/       style.css / main.js / default-avatar.svg
+docs/           本技术文档站（GitHub Pages 源目录）
+init_db.py  run.py  bootstrap.py  rotate_keys.py  reset_2fa.py
+verify.py  verify_ops.py</code></pre>
+
+  <div class="note">
+    <strong>关于本页</strong>
+    本站是纯静态页面（无构建、无外部 CDN），直接托管在 GitHub Pages；正文来源是仓库的
+    <code>README.md</code> 与 <code>docs/使用指南.md</code>，按主题拆分整理。
+  </div>
+</main>
+
+<footer class="footer">
+  <span>豆浆论坛技术文档 · MIT License</span>
+  <span>
+    <a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a> ·
+    <a href="./使用指南.md">Markdown 版用户手册</a>
+  </span>
+</footer>
+<script src="./assets/site.js"></script>
+</body>
+</html>
