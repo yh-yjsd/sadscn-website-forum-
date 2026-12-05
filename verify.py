@@ -325,6 +325,26 @@ def main():
         bob.post("/settings/profile", {"title_color": "red;background:url(x)"}).status_code == 400,
     )
 
+    # ---------- 个人邮箱 ----------
+    bob.get("/settings/profile")
+    response = bob.post("/settings/profile", {"email": "not-an-email"}, follow_redirects=True)
+    check("非法邮箱被拒绝", "邮箱格式不正确".encode() in response.data)
+    bob.get("/settings/profile")
+    response = bob.post("/settings/profile", {"email": "bob@example.com"}, follow_redirects=True)
+    check("会员可设置自己的邮箱", "已保存".encode() in response.data)
+    with app.app_context():
+        found = User.find_by_email("bob@example.com")
+        check("邮箱可按盲索引查到", found is not None and found.username == "bob")
+        blob = sqlite3.connect(app.config["DB_PATH"]).execute(
+            "select email_enc from users where id=?", (found.id,)
+        ).fetchone()[0]
+        check("邮箱在库中为密文", b"bob@example.com" not in blob)
+    carol.get("/settings/profile")
+    response = carol.post("/settings/profile", {"email": "bob@example.com"}, follow_redirects=True)
+    check("邮箱不能与他人重复", "已被其他账号使用".encode() in response.data)
+    response = bob.get("/settings/profile")
+    check("个人设置页回显邮箱", b"bob@example.com" in response.data)
+
     # ---------- 内容：发帖 / 回帖 / 楼层 ----------
     alice.get("/topic/new")
     response = alice.post(

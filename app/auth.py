@@ -56,6 +56,8 @@ PASSWORD_MAX = 128
 ACTIVATE_TTL = timedelta(hours=48)
 RESET_TTL = timedelta(minutes=30)
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
 
 # --------------------------------------------------------------------------- #
 # 内部工具
@@ -496,6 +498,25 @@ def profile():
             current_user.avatar_att_id = att.id
         if request.form.get("clear_avatar") == "1":
             current_user.avatar_att_id = None
+
+        # 邮箱：用于找回密码 / 激活，本人可改
+        if "email" in request.form:
+            email = (request.form.get("email") or "").strip()
+            if email and not EMAIL_RE.fullmatch(email):
+                flash("邮箱格式不正确", "error")
+                return redirect(url_for("auth.profile"))
+            if email:
+                other = User.find_by_email(email)
+                if other is not None and other.id != current_user.id:
+                    flash("该邮箱已被其他账号使用", "error")
+                    return redirect(url_for("auth.profile"))
+            changed = (email or None) != current_user.email
+            current_user.email = email or None
+            current_user.email_bidx = blind_index(email) if email else None
+            if changed:
+                current_app.logger.info(
+                    "email_updated uid=%s has_email=%s", current_user.id, bool(email)
+                )
 
         # 头衔：仅贡献者及以上；非资格者提交 → 403
         title_submitted = "title" in request.form

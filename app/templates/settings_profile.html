@@ -35,6 +35,16 @@
     </div>
   </div>
 
+  <h2>邮箱</h2>
+  <div class="form-row">
+    <label for="email">邮箱（用于找回密码与账号激活）</label>
+    <input id="email" name="email" type="email" maxlength="254"
+           value="{{ current_user.email or '' }}" placeholder="you@example.com">
+    <p class="hint">
+      留空表示不设置邮箱（就无法自助找回密码，只能找站主重置）。邮箱全站唯一，改完旧邮箱立即失效；邮箱在数据库里是加密存储的。
+    </p>
+  </div>
+
   <h2>头衔与颜色</h2>
   {% if current_user.can_have_title %}
     <div class="form-grid">
