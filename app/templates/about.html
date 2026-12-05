@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}使用指南 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>使用指南</h1>
+  <span class="small muted">{% if updated %}更新于 {{ updated|fmt_time }}{% endif %}</span>
+</div>
+
+<article class="card doc post-content">
+  {{ body|markdown }}
+</article>
+
+<p class="small muted" style="margin-top:16px">
+  本页由仓库里的 <code class="mono">docs/使用指南.md</code> 渲染而来，改文档即改页面。
+  遇到文档没覆盖的问题，直接站内 @ 站主或管理员。
+</p>
+{% endblock %}

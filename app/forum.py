@@ -1,6 +1,7 @@
 """论坛内容：版块 / 主题 / 楼层 / 编辑 / 软删除 / 收藏 / 草稿 / 搜索 / 个人主页 / 沙箱。"""
 
 from datetime import datetime
+from pathlib import Path
 
 from flask import (
     Blueprint,
@@ -512,6 +513,33 @@ def search():
     return render_template(
         "search.html", q=keyword, results=results, total_scanned=total_scanned
     )
+
+
+# --------------------------------------------------------------------------- #
+# 使用指南（docs/使用指南.md 渲染成站内页面，改文档即改页面）
+# --------------------------------------------------------------------------- #
+
+GUIDE_FILE = Path(__file__).resolve().parent.parent / "docs" / "使用指南.md"
+_guide_cache = {"mtime": None, "text": ""}
+
+
+def _load_guide():
+    try:
+        stat = GUIDE_FILE.stat()
+    except OSError:
+        return None, None
+    if _guide_cache["mtime"] != stat.st_mtime:
+        _guide_cache["text"] = GUIDE_FILE.read_text(encoding="utf-8")
+        _guide_cache["mtime"] = stat.st_mtime
+    return _guide_cache["text"], datetime.fromtimestamp(stat.st_mtime)
+
+
+@bp.route("/about")
+def about():
+    text, updated = _load_guide()
+    if text is None:
+        abort(404)
+    return render_template("about.html", body=text, updated=updated)
 
 
 # --------------------------------------------------------------------------- #

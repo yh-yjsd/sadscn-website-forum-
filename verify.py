@@ -916,6 +916,14 @@ def main():
     response = alice.get("/definitely-not-a-page")
     check("404 页面渲染", response.status_code == 404)
 
+    # ---------- 站内使用指南（docs/使用指南.md） ----------
+    check("游客访问 /about 跳登录", guest.get("/about").status_code == 302)
+    response = alice.get("/about")
+    check("使用指南页渲染", response.status_code == 200, response.status_code)
+    check("使用指南包含章节标题", "第一次使用".encode() in response.data)
+    check("使用指南渲染出表格", b"<table>" in response.data)
+    check("顶栏有指南入口", "使用指南".encode() in alice.get("/").data)
+
     # ---------- 管理员 2FA 重置 / 封禁 ----------
     with app.app_context():
         carol_id = User.find_by_username("carol").id

@@ -1,43 +1,160 @@
-# 豆浆论坛（Flask + SQLite）实现说明
+# 豆浆论坛
 
-按仓库根目录的 `小型论坛设计与实现方案.md`（v7）从零实现的可运行私密论坛，站点名为 **豆浆论坛**。
-所有代码都在**根目录**；实现过程中没有修改任何子文件夹里的内容。
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![Flask](https://img.shields.io/badge/flask-3.x-black)
+![SQLite](https://img.shields.io/badge/db-SQLite-003B57)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+一个**私密、全站登录可见**的小型论坛，用 Flask + SQLite 从零实现，服务端渲染，没有前端构建步骤。
+
+它的重点不是功能多，而是**在小机器上把安全边界做扎实**：所有用户内容以 AES-256-GCM 密文落盘，密文列之外只保留不可逆的 HMAC 盲索引；密钥缺失或与数据库不匹配时拒绝启动；管理岗强制两步验证。
+
+- 完整使用说明（面向普通用户）：[`docs/使用指南.md`](docs/使用指南.md)，站内也渲染为「指南」页面（`/about`）
+- 设计依据：仓库根目录的 `小型论坛设计与实现方案.md`（v7）
 
 ---
 
-## 1. 快速开始（本地）
+## 目录
+
+- [功能一览](#功能一览)
+- [技术栈](#技术栈)
+- [快速开始](#快速开始)
+- [配置项](#配置项)
+- [使用说明](#使用说明)
+- [项目结构](#项目结构)
+- [架构与实现要点](#架构与实现要点)
+- [数据模型](#数据模型)
+- [路由一览](#路由一览)
+- [开发指南](#开发指南)
+- [测试与验收](#测试与验收)
+- [部署](#部署)
+- [安全说明与已知取舍](#安全说明与已知取舍)
+- [常见问题](#常见问题)
+- [许可证](#许可证)
+
+---
+
+## 功能一览
+
+| 领域 | 能力 |
+|------|------|
+| 账号 | 邀请制（站主/管理员开号）；邮件激活或临时密码；首登强制改密；四级角色 `owner / admin / contributor / member` |
+| 安全 | 字段级 AES-256-GCM 加密、HMAC 盲索引、启动密钥自检、TOTP 两步验证（管理岗强制）、一次性恢复码、登录与验证码限速、CSRF 全站开启 |
+| 内容 | 版块、主题、楼层回复（软删除保留楼号）、编辑、置顶、加精、Markdown + 白名单清洗 |
+| 互动 | @提及（用户名或昵称均可）、站内通知与未读角标、点赞、收藏、草稿自动保存、应用内解密搜索 |
+| 名称 | 用户名（英文数字连字符）+ 昵称（可中文），界面只显示昵称；滚动 5 个月 2 次改名额度，用户名与昵称共用 |
+| 治理 | 举报（永久保留，无删除接口）、举报处理备注与结果通知、发帖限额（按「用户 × 版面」限制时间窗内帖数）、头像与代码卡片下架 |
+| 展示 | 深色/浅色主题、个人头衔与颜色（蓝色系限管理岗）、贡献者及以上可设背景 |
+| 运维 | 密钥在线轮换（含上传文件重加密）、WAL + 外键约束、SQLite 轻量自动迁移、站主 2FA 应急重置 |
+
+---
+
+## 技术栈
+
+| 组件 | 选型 | 说明 |
+|------|------|------|
+| Web 框架 | Flask 3 | 应用工厂 + 蓝图，SSR |
+| ORM | Flask-SQLAlchemy 3 | `Encrypted` 自定义类型实现透明加解密 |
+| 认证 | Flask-Login + Flask-WTF | 会话、登录墙、CSRF |
+| 数据库 | SQLite（WAL，`foreign_keys=ON`） | 单文件、可备份、够用 |
+| 加密 | cryptography（AES-256-GCM） | 字段级加密 + HMAC-SHA256 盲索引 |
+| 渲染 | Markdown + bleach | 白名单过滤，`@提及` 后处理 |
+| 图片 | Pillow | 真实格式校验、头像裁剪 |
+| 2FA | pyotp + qrcode | TOTP，含 ±1 时间窗 |
+| WSGI | Waitress | 默认 4 线程，单进程 |
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- Python 3.11+（开发与验收在 3.13 上跑通；若用 3.13，`Pillow==10.4.0` 可能装不上，见[常见问题](#常见问题)）
+- 不需要 Node、不需要数据库服务
+
+### 安装
 
 ```bash
 python -m venv venv
-venv/bin/pip install -r requirements.txt        # Windows: venv\Scripts\pip install -r requirements.txt
-
-cp .env.example .env                            # 已生成过 .env 可跳过
-# 三把密钥各生成一次并写进 .env：
-python -c "import secrets;print(secrets.token_hex(32))"
-
-python init_db.py                               # 建表 + 唯一站主 + 初始版块
-python run.py                                   # Waitress，默认 127.0.0.1:8000
+venv/bin/pip install -r requirements.txt      # Windows: venv\Scripts\pip install -r requirements.txt
 ```
 
-1. 站主首登：用户名 `owner`，密码取自 `.env` 的 `OWNER_INIT_PASSWORD`；
-2. 首登流程被登录墙强制引导：**改密 → 绑定 TOTP（扫码 + 6 位动态码）→ 一次性恢复码 → 进入论坛**；
-3. 之后在“后台 → 账号管理 → 开新账号”建号。未配置 SMTP 时页面会显示一次性临时密码（首登强制改密）。
+### 配置
 
-本仓库还带了一份本地离线依赖 `.deps/`（`pip install --target .deps`），入口脚本会通过
-`bootstrap.py` 自动把它加入 `sys.path`，所以在这台机器上 `python run.py` 无需额外配置即可跑；
-生产环境请按 `requirements.txt` 装进虚拟环境，`.deps/` 可以直接删掉，不产生任何影响。
+```bash
+cp .env.example .env
+# 三把密钥各生成一次，写进 .env（SECRET_KEY / DATA_ENC_KEY / BIDX_KEY）
+python -c "import secrets;print(secrets.token_hex(32))"
+```
 
-本仓库已带一份本地调试用的 `.env`、`forum.db`、`uploads/`（均被 `.gitignore` 忽略）：
-站主密码是 `OwnerInit#2026`，**只适合本机试跑**；正式部署请重新生成三把密钥与站主密码。
+> **密钥必须离线备份，且与数据库备份分开存放。** 只拿到 `forum.db` 而没有 `DATA_ENC_KEY`，任何内容都读不出来。
+
+### 初始化并启动
+
+```bash
+python init_db.py     # 建表 + 唯一站主 + 初始版块（可重复执行）
+python run.py         # Waitress，默认 127.0.0.1:8000
+```
+
+### 首次登录
+
+1. 用户名 `owner`，密码为 `.env` 里的 `OWNER_INIT_PASSWORD`；
+2. 登录墙会强制走完：**改密 → 绑定 TOTP（扫码 + 6 位动态码）→ 抄下 10 个一次性恢复码 → 进入论坛**；
+3. 之后在「后台 → 账号管理 → 开新账号」建号。未配置 SMTP 时，页面会显示一次性临时密码（首登强制改密）。
+
+### 可选：本地离线依赖
+
+仓库里曾附带 `.deps/`（`pip install --target .deps`）用于离线环境；`bootstrap.py` 会自动把它加入 `sys.path`。
+现在 `.deps/` 已被 `.gitignore` 忽略，克隆后按上面的 `pip install -r requirements.txt` 安装即可；`bootstrap.py` 找不到目录时不会做任何事。
 
 ---
 
-## 2. 目录结构
+## 配置项
+
+全部通过环境变量注入（systemd `EnvironmentFile` 或 `.env`），`.env` 已加入 `.gitignore`。
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `SECRET_KEY` | 随机临时值 | 会话与 CSRF 签名；未设置时启动会警告，仅适合本地调试 |
+| `DATA_ENC_KEY` | 无 | 字段加密主密钥（64 位 hex）；缺失或与库内指纹不符则拒绝启动 |
+| `BIDX_KEY` | 无 | 盲索引 HMAC 密钥（64 位 hex） |
+| `OWNER_INIT_PASSWORD` | 无 | `init_db.py` 创建站主时使用 |
+| `SITE_NAME` | `豆浆论坛` | 站名，显示在标题与页眉 |
+| `SITE_URL` | `https://90.example.com` | 生成激活/重置链接的基地址；以 `https://` 开头时自动开启 Secure Cookie |
+| `SESSION_COOKIE_SECURE` | 由 `SITE_URL` 推断 | 本地 http 调试可设 `0` |
+| `TRUST_PROXY` | `0` | 反向代理后设为 `1`，从 `X-Forwarded-For` 取真实 IP |
+| `FORUM_DATA_DIR` | 项目根目录 | 数据目录 |
+| `FORUM_DB` | `<DATA_DIR>/forum.db` | 数据库路径 |
+| `FORUM_UPLOADS` | `<DATA_DIR>/uploads` | 上传目录 |
+| `SMTP_HOST` / `SMTP_PORT` | 空 / `465` | 465 走 SSL，587 走 STARTTLS；留空则降级为线下发临时密码 |
+| `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | 空 | 发信账号与发件人 |
+| `CODECARD_MIN_ROLE` | `member` | 可用代码卡片的最低角色 |
+
+代码内约定（`app/config.py`）：`POST_INTERVAL_SECONDS=15`、`LOGIN_MAX_FAILURES=5`、`REPORT_DAILY_LIMIT=10`、`NAME_CHANGE_LIMIT=2`、`NAME_CHANGE_WINDOW_MONTHS=5`。
+
+---
+
+## 使用说明
+
+面向普通用户的完整手册在 [`docs/使用指南.md`](docs/使用指南.md)，内容包括：
+
+- 第一次使用（激活 / 改密 / 绑定 2FA / 恢复码）
+- 界面导览、浏览与搜索
+- 发帖、Markdown 语法、楼层规则、编辑与删除
+- 图片上传、@提及与通知、收藏 / 草稿 / 点赞
+- 个人形象、**改名规则与额度**、**发帖限额**、举报流程
+- 安全与隐私、10 条常见问题
+
+同一份文档由 `/about` 路由渲染成站内「指南」页面（顶栏与页脚都有入口），**改 `docs/使用指南.md` 即改页面**，不需要改模板。
+
+---
+
+## 项目结构
 
 ```text
 app/
-  __init__.py     应用工厂：登录墙（含 2FA/首登门禁）、蓝图注册、模板过滤器、
-                  错误页、启动密钥自检、SQLite PRAGMA（WAL + 外键）
+  __init__.py     应用工厂：登录墙（首登改密 / 2FA 门禁）、蓝图注册、模板过滤器、
+                  错误页、启动密钥自检、SQLite PRAGMA、轻量迁移
   config.py       配置（环境变量优先，其次 .env）
   crypto.py       AES-256-GCM 字段加密、HMAC 盲索引、token 哈希、密钥指纹
   extensions.py   db / login_manager / csrf 单例
@@ -46,101 +163,309 @@ app/
   limits.py       发帖限额：按「用户 × 版面」的滚动时间窗配额与计数
   helpers.py      Markdown+bleach 渲染、@提及、限速、头衔颜色校验、分页
   mail.py         SMTP 发信（465 SSL / 587 STARTTLS），未配置时降级
-  auth.py         登录/退出、2FA、激活/找回、改密、个人设置
-  forum.py        版块、主题、楼层、编辑、软删除、收藏、草稿、搜索、主页、沙箱、举报
+  auth.py         登录/退出、2FA、激活/找回、改密、个人设置、改名
+  forum.py        版块、主题、楼层、编辑、软删除、收藏、草稿、搜索、主页、沙箱、举报、指南页
   admin.py        举报处理、版块、置顶加精、头像治理、代码卡片下架、发帖限额、站主账号管理
   attachment.py   鉴权解密输出（内联/下载、nosniff）
   api.py          点赞、上传、草稿、代码卡片、通知未读/已读
-  templates/      29 个 Jinja2 模板（含 base 与宏，服务端渲染、深色模式、沙箱卡片）
+  templates/      Jinja2 模板（含 base 与宏、深色模式、沙箱卡片）
   static/         style.css / main.js / default-avatar.svg
+docs/
+  使用指南.md      用户手册，同时由 /about 渲染
 init_db.py        建表 + 站主 + 初始版块
-run.py            Waitress 启动（1 核 1G 用 4 线程）
+run.py            Waitress 启动
+bootstrap.py      本地 .deps/ 引导（可选，不存在时无副作用）
 rotate_keys.py    密钥在线轮换（全量重加密 + 盲索引重建 + 上传文件重加密）
 reset_2fa.py      站主 2FA 应急重置（本机执行，写 audit.log）
-verify.py         端到端验收（155 项，覆盖 §12 走查清单关键路径）
-verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / init_db 幂等）
+verify.py         端到端验收（160 项）
+verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始化幂等）
 ```
 
-### 名称体系（用户名 / 昵称）
+---
 
-| 项目 | 规则 |
-|------|------|
-| 用户名 | 英文字母、数字、连字符；2~32 位，首尾须为字母或数字；唯一，用于登录与 @提及 |
-| 昵称 | 中文、字母、数字、下划线、连字符；2~20 位，不能有空格；唯一，可留空 |
-| 展示 | 全站正常只显示昵称（未设昵称回退用户名）；个人主页与后台额外显示 `@用户名` |
-| 登录 / @提及 | 用户名或昵称都可以 |
-| 改名额度 | 滚动 5 个月内最多 2 次，用户名与昵称**共用**额度；同时改两项消耗 2 次 |
-| 改名入口 | `/settings/name`（个人设置页顶部“修改用户名 / 昵称”）；需输入当前密码 |
-| 冲突保护 | 昵称与用户名跨表互斥：不能让两个账号叫同一个名字 |
-| 审计 | `name_changes` 只记录“谁 / 改的是用户名还是昵称 / 时间”，用于额度与追溯 |
+## 架构与实现要点
 
-老库升级时 `create_app()` 会做一次轻量迁移（`ALTER TABLE users ADD COLUMN nickname_enc / nickname_bidx` + 唯一索引 + 建 `name_changes`），不重建表、不动数据；昵称同样加密落盘，并已纳入密钥轮换。
+### 请求流水线
 
-### 发帖限额（管理员设置）
+```
+请求 → 安全响应头 → 登录墙 before_request → 蓝图视图 → Jinja2 渲染
+                     ├─ 未登录：跳 /login（半登录 2FA 会话只放行 /login/2fa）
+                     ├─ 需改密：只放行改密页
+                     └─ 管理岗未绑 2FA：只放行绑定页
+```
 
-| 项目 | 说明 |
-|------|------|
-| 入口 | 后台首页“发帖限额”→ `/admin/limits`；账号管理列表每行也有“发帖限额”按钮 |
-| 粒度 | 「某用户 × 某版面」；另可设“全站”规则作为兜底 |
-| 参数 | 时间窗（分钟 / 小时 / 天，1 分钟 ~ 90 天）+ 该窗口内最多发几帖（1 ~ 10000） |
-| 计数 | 主题与回复都算 1 帖；**已软删除的内容同样计数**，避免“发完就删”绕过 |
-| 优先级 | 版面规则 > 全站规则；规则停用后不生效，自动回落到全站规则 |
-| 拦截点 | 发新主题、发回复时校验；超限时提示规则内容与“预计何时可再发” |
-| 界面提示 | 发帖页（选中版块后）与主题页回帖框显示当前窗口剩余额度 |
-| 权限 | 管理员可给普通账号设置；给管理员/站主设限只有站主可以；站主自身不受限 |
-| 运维 | 列表页可一键启用/停用、删除；新增与变更只写日志（操作者、目标、参数），不删帖不动内容 |
+登录墙是"默认拒绝"的：`OPEN_ENDPOINTS` 白名单之外的所有路由都要求已登录且账号可用。
 
-老库升级时 `post_limits` 表由 `db.create_all()` 自动补建（新表，无需 ALTER），旧数据不受影响。
+### 字段级加密
+
+`models.Encrypted` 是一个 SQLAlchemy `TypeDecorator`：写入时 `AES-256-GCM(明文)`，读出时解密，业务代码看到的是普通字符串。
+
+加密覆盖：用户名、昵称、邮箱、头衔、TOTP 密钥、主题标题与正文、回复正文、草稿、附件原名、代码卡片代码、举报补充说明与处理备注。
+
+因为密文无法直接比较，用户名/昵称/邮箱额外存一列 `*_bidx`：`HMAC-SHA256(BIDX_KEY, 规范化值)`。它只能回答"是否同一个人"，不能反推原文——登录、@提及、唯一性校验都走盲索引。
+
+启动时校验 `meta.enc_check`：用当前密钥加密一段固定串，与库里的指纹比对，不匹配直接 `RuntimeError` 拒绝启动，避免"用错密钥悄悄写坏数据"。
+
+### 密钥轮换
+
+`rotate_keys.py` 在同一事务里用新密钥重写所有密文列、重建全部盲索引、原子替换加密的上传文件，最后更新密钥指纹。失败不会留下半新半旧的数据；轮换前后都能正常读写。
+
+### 权限模型
+
+| 能力 | member | contributor | admin | owner |
+|------|:------:|:-----------:|:-----:|:-----:|
+| 发帖 / 回帖 / @ / 收藏 | ✓ | ✓ | ✓ | ✓ |
+| 头衔与颜色 / 自定义背景 | — | ✓ | ✓ | ✓ |
+| 举报处理 / 置顶加精 / 下架卡片 / 发帖限额 | — | — | ✓ | ✓ |
+| 开号 / 封禁 / 改角色 / 重置密码 | — | — | — | ✓ |
+| 强制 2FA | — | — | ✓ | ✓ |
+
+蓝色系（HSV 色相 180°~270° 且饱和度 ≥0.2）头衔只有管理岗可以拥有，服务端校验，不是靠前端隐藏。
+
+### 名称体系
+
+- 用户名：`^[A-Za-z0-9][A-Za-z0-9-]{0,30}[A-Za-z0-9]$`，登录标识；
+- 昵称：`^[A-Za-z0-9_\-\u4e00-\u9fa5]{2,20}$`，展示名，可留空；
+- 两者**跨表唯一**：昵称不能等于别人的用户名，反之亦然（都在盲索引上查）；
+- 界面统一用 `User.display_name`（昵称优先），个人主页与后台额外标 `@用户名`；
+- 改名额度按自然月滚动（`minus_months` / `plus_months`），用户名与昵称**共用 2 次/5 个月**，同时改两项消耗 2 次；改名必须验当前密码；`name_changes` 只记"谁、改了哪项、何时"。
+
+### 发帖限额
+
+管理员可在「后台 → 发帖限额」为某用户设置：
+
+- 粒度：某版面（或全站兜底）；
+- 参数：时间窗（1 分钟 ~ 90 天）+ 窗内最多几帖（1 ~ 10000）；
+- 计数：主题 + 回复，**含已软删除内容**（删帖不能重置额度）；
+- 优先级：版面规则 > 全站规则；停用即回落；
+- 拦截：发主题 / 回帖时校验，提示规则与"预计何时可再发"；发帖页与回帖框显示剩余额度；
+- 权限：管理员可设普通账号，管理岗与站主只有站主能设，站主自身不受限。
+
+### 内容渲染与 XSS
+
+Markdown → HTML 后经 bleach 白名单（`p/strong/em/blockquote/code/pre/a/ul/ol/li/h1-h6/table/img/span/sup/sub` 等），只允许 `http/https/mailto` 协议；`@提及` 在清洗后的文本节点上替换成站内链接，跳过 `<pre>/<code>/<a>`。
+
+### 代码卡片沙箱
+
+用户 HTML/CSS/JS 放在 `iframe sandbox="allow-scripts"`（**没有** `allow-same-origin`）里，同时下发 CSP：
+
+```
+default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
+img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'
+```
+
+即没有网络请求、没有 Cookie、不能跳转。下架只置 `is_disabled`，原代码保留备查。
+
+### 其他约定
+
+- **楼层**：主题正文即 1 楼，回复从 2 楼开始；楼层号在事务内 `max(floor)+1`，`UNIQUE(topic_id, floor)` 冲突时重试一次；软删除保留占位、楼号不重排。
+- **通知**：`UNIQUE(user_id, post_id)` + 代码层查重覆盖"首楼"（主题正文不是 `posts` 行，因此通知表额外有可空 `topic_id`）。
+- **搜索**：内容加密，无法建全文索引，改为应用内解密扫描（最近 5000 条，命中最多 100 个主题）。
+- **限速**：登录失败、TOTP 失败、发帖间隔、举报次数都用单进程内存滑动窗口；多进程部署时需改用 Nginx `limit_req`。
+- **迁移**：`_startup_checks()` 里 `create_all()` → `_ensure_schema()`，老库只做 `ALTER TABLE ADD COLUMN` 和 `CREATE INDEX IF NOT EXISTS`，不重建表、不动数据。
 
 ---
 
-## 3. 与方案逐项对应
+## 数据模型
 
-| 方案章节 | 落点 |
-|---------|------|
-| §5 加密 | `crypto.py` + `models.Encrypted`：用户名/邮箱/头衔/TOTP 密钥/标题/正文/草稿/附件原名/卡片代码/举报说明与备注全部密文入库；用户名邮箱盲索引；启动自检 `meta.enc_check`，密钥不匹配拒绝启动 |
-| §6 数据库 | `models.py` 与 DDL 一一对应（含 `PRAGMA foreign_keys=ON`、`journal_mode=WAL`）；举报无删除接口，target 为逻辑外键 |
-| §7 角色 | `owner/admin/contributor/member` 四级；`admin_required` / `owner_required` / `can_modify`；站主行写保护；降级清头衔；蓝色系服务端 HSV 校验 |
-| §8 路由 | 页面路由与 §8.1 对齐；JSON 接口与 §8.2 对齐（点赞/上传/草稿/卡片/通知未读） |
-| §9.4 上传 | 按用途白名单 + 大小上限 + Pillow 真实格式校验 + 头像 256×256 裁剪 + UUID 随机名 + AES-GCM 加密落盘 + 鉴权输出 |
-| §9.6 代码卡片 | `iframe sandbox="allow-scripts"` + 响应头与 meta 双 CSP（`default-src 'none'`，断网）；下架只置 `is_disabled`，原代码留存 |
-| §9.7 2FA | 半登录会话（仅 pending uid）、±1 时间窗、6 位码、10 个一次性恢复码（只存 SHA-256、常数时间比较）、错 5 次锁 10 分钟、站主可重置管理员 2FA |
-| §9.9 举报 | 理由枚举 + ≤500 字补充说明、每人每日 ≤10、同目标 pending 查重、提交即通知全部在职管理岗、处理必填备注、记录永久保留 |
-| §9.10 轮换 | `rotate_keys.py` 单事务重加密 + 盲索引重建 + 上传文件原子替换 + 新密钥指纹 |
-| §11 部署 | `run.py` 只监听 127.0.0.1，Nginx 终结 TLS；`.env` 由 systemd `EnvironmentFile` 注入（配置见方案 §11） |
-
-### 两处实现取舍（已在代码注释中标明）
-
-1. **`notifications` 增加 `topic_id`**：方案 DDL 里通知只挂 `post_id`，但“首楼”（主题正文）不是 `posts` 行。
-   为使首楼的 @提及 也能去重与跳转，加了可空 `topic_id`，并用 `UNIQUE(user_id, post_id)` + 代码层查重覆盖首楼场景。
-2. **楼层从 2 开始**：主题正文即 1 楼；回复楼层号 = 已有最大楼层 + 1（事务内取号，`UNIQUE(topic_id, floor)` 兜底重试）。
-   软删除的回复保留楼层占位（显示“已被删除”），楼号不重排。
+| 表 | 用途 | 关键列 |
+|----|------|--------|
+| `users` | 账号 | `username_enc` / `username_bidx` / `nickname_enc` / `nickname_bidx` / `email_enc` / `password_hash` / `role` / `totp_secret_enc` |
+| `meta` | 键值元数据 | `enc_check` 密钥指纹 |
+| `boards` | 版块 | `slug`、`sort_order` |
+| `topics` | 主题 | `board_id`、`author_id`、`title_enc`、`content_enc`、`is_pinned/is_digest/is_deleted`、`last_reply_at` |
+| `posts` | 回复（楼层） | `topic_id` + `floor` 唯一、`content_enc` |
+| `likes` / `favorites` | 点赞 / 收藏 | 复合主键 |
+| `drafts` | 草稿 | `user_id`、`board_id`、加密标题正文 |
+| `attachments` | 附件元数据 | `stored_name`（随机名）、`orig_name_enc`、`kind` |
+| `code_cards` | 代码卡片 | `topic_id`、可空 `post_id`、加密 html/css/js、`is_disabled` |
+| `reports` | 举报（永不可删） | `target_type` + 逻辑外键 `target_id`、`reason`、`status`、`handle_note_enc` |
+| `notifications` | 站内通知 | `kind`（mention/report）、`topic_id` / `post_id` / `report_id` |
+| `recovery_codes` | 2FA 恢复码 | 只存 `sha256`，用后置 `used_at` |
+| `email_tokens` | 激活 / 重置令牌 | 只存哈希、`expires_at` |
+| `name_changes` | 改名记录 | `user_id`、`kind`、`changed_at` |
+| `post_limits` | 发帖限额 | `user_id` + 可空 `board_id`、`max_posts`、`window_seconds`、`is_enabled` |
 
 ---
 
-## 4. 运维
+## 路由一览
+
+### 页面
+
+| 路径 | 方法 | 说明 | 权限 |
+|------|------|------|------|
+| `/` | GET | 首页：版块、最新主题、统计 | 登录 |
+| `/b/<slug>` | GET | 版块主题列表 | 登录 |
+| `/topic/<tid>` | GET | 主题与楼层 | 登录 |
+| `/topic/new` | GET/POST | 发主题 | 登录 |
+| `/topic/<tid>/reply` | POST | 回帖 | 登录 |
+| `/topic/<tid>/edit`、`/post/<pid>/edit` | GET/POST | 编辑 | 作者 / 管理岗 |
+| `/topic/<tid>/delete`、`/post/<pid>/delete` | POST | 软删除 | 作者 / 管理岗 |
+| `/topic/<tid>/favorite` | POST | 收藏切换 | 登录 |
+| `/favorites`、`/drafts`、`/drafts/<did>/delete` | GET/POST | 收藏与草稿 | 登录 |
+| `/notifications` | GET | 通知 | 登录 |
+| `/search` | GET | 解密搜索 | 登录 |
+| `/user/<uid>` | GET | 个人主页 | 登录 |
+| `/about` | GET | 使用指南（渲染 `docs/使用指南.md`） | 登录 |
+| `/report` | POST | 举报 | 登录 |
+| `/sandbox/<cid>` | GET | 代码卡片沙箱 | 登录 |
+| `/attachment/<aid>` | GET | 鉴权解密输出附件 | 登录（作者/管理岗或公开） |
+| `/login`、`/login/2fa`、`/logout` | GET/POST | 登录与两步验证 | 公开 / 登录 |
+| `/activate/<token>`、`/forgot`、`/reset/<token>` | GET/POST | 激活、找回 | 公开 |
+| `/settings/password`、`/settings/2fa`、`/settings/profile`、`/settings/name` | GET/POST | 个人设置 | 登录 |
+
+### 接口（JSON）
+
+| 路径 | 方法 | 说明 |
+|------|------|------|
+| `/api/post/<pid>/like` | POST | 点赞 / 取消 |
+| `/api/upload` | POST | 上传（头像 / 图片 / 背景） |
+| `/api/draft` | POST | 保存草稿 |
+| `/api/codecard` | POST | 创建代码卡片 |
+| `/api/notifications/unread` | GET | 未读数 |
+| `/api/notifications/read` | POST | 标记已读 |
+
+### 管理后台
+
+| 路径 | 方法 | 说明 | 权限 |
+|------|------|------|------|
+| `/admin` | GET | 后台首页（统计、最近举报、限额数） | 管理岗 |
+| `/admin/reports`、`/admin/reports/<rid>/handle` | GET/POST | 举报处理 | 管理岗 |
+| `/admin/boards` | GET/POST | 版块管理 | 管理岗 |
+| `/admin/topic/<tid>/pin`、`/digest` | POST | 置顶 / 加精 | 管理岗 |
+| `/admin/codecard/<cid>/disable` | POST | 下架代码卡片 | 管理岗 |
+| `/admin/users/<uid>/avatar/reset` | POST | 重置头像 | 管理岗 |
+| `/admin/limits`、`/admin/limits/<uid>` | GET/POST | 发帖限额列表 / 编辑 | 管理岗 |
+| `/admin/limits/<uid>/<lid>/toggle`、`/delete` | POST | 启用停用 / 删除限额 | 管理岗 |
+| `/admin/users`、`/admin/users/new` | GET/POST | 账号列表 / 开号 | 站主 |
+| `/admin/users/<uid>/{ban,unban,role,title,reset,2fa/reset}` | POST | 封禁、改角色、头衔、重置 | 站主 |
+
+---
+
+## 开发指南
+
+### 本地调试
 
 ```bash
-# 密钥轮换：先备份数据库与 uploads/，新密钥先离线备份
+python run.py            # Waitress（4 线程）
+# 或 Flask 自带服务器（自动重载）
+flask --app 'app:create_app' run --debug
+```
+
+开发库 `forum.db` 与会话都在项目根目录，`.env` 里已有本地配置（站主密码仅适合本机试跑）。
+
+### 新增一个页面
+
+1. 在对应蓝图（`forum.py` / `auth.py` / `admin.py`）里加 `@bp.route`，注意是否需要 `@login_required`、`@admin_required`、`@owner_required`；
+2. 新建模板并 `extends "base.html"`；表单记得带 `<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">`；
+3. 涉及新表/新列时，优先改 `models.py` 并依赖 `create_all`；给**已存在的表**加列要走 `app/__init__.py::_ensure_schema()` 的 `ALTER TABLE`；
+4. 在 `verify.py` 里加检查（见下）。
+
+### 新增一条验收检查
+
+```python
+check("名字", 条件, 实际值)          # 直接追加；脚本最后统一汇总
+```
+
+`verify.py` 用独立数据目录 `verify-out/`，不会碰开发库；`Client` 会自动记忆并带上 CSRF token，写法贴近浏览器行为。需要用真实时间的用例（改名额度、发帖限额）可以直接改数据库里的时间戳来模拟窗口滚动。
+
+### 约定
+
+- 日志只记 id、计数、动作，**不记明文内容、密码、token、密钥**；
+- 密文列一律走 `Encrypted`，不要在业务代码里手工调 `aes_encrypt`；
+- 用户可见文案统一中文，错误分类用 `flash(..., "error"/"warn"/"success"/"info")`；
+- 前端不加构建步骤：样式进 `style.css`，交互进 `main.js`。
+
+---
+
+## 测试与验收
+
+```bash
+python verify.py        # 160 项端到端检查
+python verify_ops.py    # 10 项运维检查（需先跑 verify.py）
+```
+
+`verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、指南页渲染、登录限速、密文落库抽样。
+
+`verify_ops.py` 覆盖：密钥轮换后可读、旧密钥拒绝启动、盲索引可查、上传文件可解密、`init_db.py` 幂等。
+
+---
+
+## 部署
+
+单机 1 核 1G 即可，方案 §11 给的是 systemd + Nginx：
+
+```ini
+# /etc/systemd/system/forum.service（节选）
+[Service]
+User=forum
+WorkingDirectory=/opt/forum
+EnvironmentFile=/opt/forum/.env      # 权限 600，root 持有
+ExecStart=/opt/forum/venv/bin/python /opt/forum/run.py
+Restart=always
+```
+
+Nginx 负责 TLS 与 `client_max_body_size 21m`，并 `proxy_set_header X-Forwarded-For`；应用侧设 `TRUST_PROXY=1`，`SITE_URL` 用 https 域名（自动开启 Secure Cookie）。
+
+### 备份与应急
+
+```bash
+# 数据库（一致性快照）
+sqlite3 forum.db ".backup '/backup/forum-$(date +%F).db'"
+tar czf /backup/uploads-$(date +%F).tgz uploads/
+
+# 密钥轮换（先备份，新密钥离线留存）
 OLD_DATA_ENC_KEY=… NEW_DATA_ENC_KEY=… OLD_BIDX_KEY=… NEW_BIDX_KEY=… python rotate_keys.py
 
 # 站主设备全丢（需服务器控制权，写 audit.log）
 python reset_2fa.py owner
-
-# 备份（方案 §11.5）
-sqlite3 forum.db ".backup '/backup/forum-$(date +%F).db'"
-tar czf /backup/uploads-$(date +%F).tgz uploads/
 ```
-
-密钥与备份必须分开存放：只拿到 `forum.db` 与 `uploads/` 而没有 `DATA_ENC_KEY`，任何内容都读不出来。
 
 ---
 
-## 5. 自测
+## 安全说明与已知取舍
 
-```bash
-python verify.py        # 155 项：登录墙/CSRF/2FA/角色/举报/上传/沙箱/@通知/改名额度/发帖限额/密文落库…
-python verify_ops.py    # 10 项：密钥轮换、旧密钥拒绝启动、init_db 幂等
-```
+**已做的边界**
 
-两个脚本都在 `verify-out/` 下用独立数据库与上传目录，不影响 `forum.db`。
+- 字段级加密 + 盲索引，数据库文件泄露不等于内容泄露（前提是密钥未泄露）；
+- 启动指纹校验，密钥错误时拒绝启动而不是静默写坏数据；
+- 所有写操作走 CSRF；所有输出经 Jinja2 转义或 bleach 白名单；
+- 代码卡片无 same-origin、无网络、无表单提交；
+- 附件按登录态鉴权输出，响应带 `nosniff`；
+- 管理岗强制 2FA，站主账号行写保护（不能封禁/降级/重置 2FA）；
+- 举报记录只增不删。
+
+**已知取舍**
+
+| 项 | 现状 | 影响 |
+|----|------|------|
+| 限速 | 单进程内存 | 多进程/多机部署需 Nginx `limit_req` |
+| 搜索 | 解密扫描 | 数据量大时变慢，非全文检索 |
+| 加密字段 | 无法 SQL 模糊查询/排序 | 昵称、邮箱只支持精确匹配 |
+| 会话 | Flask 默认签名 Cookie | 没有服务端会话吊销列表，改密后旧会话仍在有效期内（`session_protection=strong` 缓解） |
+| 恢复码 | 10 个一次性 | 全部用完只能管理员重置 2FA |
+
+---
+
+## 常见问题
+
+**Q：数据库文件被人拿走会怎样？**
+A：拿不到 `DATA_ENC_KEY` 就读不出任何内容；但上传的图片、`stored_name` 等元数据仍在，所以**密钥必须与数据库分开存放**。
+
+**Q：忘了站主密码？**
+A：`init_db.py` 不会覆盖已有站主。可在服务器上用 Flask shell 重置：`python -c "from app import create_app, db; ..."`，或直接用 `reset_2fa.py` 处理 2FA 后走找回流程。
+
+**Q：本地 Python 3.13 装不上 Pillow？**
+A：`requirements.txt` 锁定的是方案版本（Pillow 10.4.0 无 3.13 轮子）。可临时放宽 `Pillow` 或换 3.11/3.12 虚拟环境。
+
+**Q：能部署到多进程吗？**
+A：可以，但要把内存限速换成 Nginx 或 Redis 级别；SQLite 建议保持单写入者（WAL 已足够小流量）。
+
+**Q：怎么改成开放注册？**
+A：需要新增注册路由与验证码/邮箱验证，并对接开号逻辑；当前设计是邀请制，故意不提供。
+
+---
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。Copyright (c) 2026 sad_the_bee。

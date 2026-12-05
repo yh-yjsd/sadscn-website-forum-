@@ -26,6 +26,7 @@
       <a href="{{ url_for('forum.search') }}">搜索</a>
       <a href="{{ url_for('forum.favorites') }}">收藏</a>
       <a href="{{ url_for('forum.drafts') }}">草稿</a>
+      <a href="{{ url_for('forum.about') }}">指南</a>
       {% if current_user.is_admin %}
         <a href="{{ url_for('admin.dashboard') }}">后台
           {% if reports_pending %}<span class="badge badge-danger">{{ reports_pending }}</span>{% endif %}
@@ -71,6 +72,7 @@
 
 <footer class="footer">
   <span>{{ SITE_NAME }}</span>
+  <a class="small" href="{{ url_for('forum.about') }}">使用指南</a>
   <span>私密论坛 · 全站登录可见</span>
 </footer>
 
