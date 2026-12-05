@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}账号与名称 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<h1>账号与名称</h1>
+
+<div class="card">
+  <h2>当前名称</h2>
+  <p class="small">
+    用户名：<code class="mono">@{{ current_user.username }}</code>
+    <span class="muted">（登录用，只能用英文字母、数字和连字符）</span><br>
+    昵称：<strong>{{ current_user.nickname or '（未设置，显示用户名）' }}</strong>
+    <span class="muted">（论坛里正常显示昵称，可用中文）</span>
+  </p>
+  <p class="small muted">
+    {% if state.remaining > 0 %}
+      改名额度：{{ state.window_months }} 个月内最多 {{ state.limit }} 次，已用 {{ state.used }} 次，还剩 {{ state.remaining }} 次。
+    {% else %}
+      改名额度已用完：{{ state.window_months }} 个月内最多 {{ state.limit }} 次。
+      下次可修改时间：{{ state.next_available|fmt_time }}。
+    {% endif %}
+  </p>
+</div>
+
+<form method="post" class="card" style="max-width:640px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <div class="form-row">
+    <label for="username">用户名</label>
+    <input id="username" name="username" maxlength="32" value="{{ current_user.username }}">
+    <p class="hint">英文字母、数字、连字符；2~32 位，首尾须为字母或数字。修改后旧用户名立即失效，请用新用户名登录。</p>
+  </div>
+
+  <div class="form-row">
+    <label for="nickname">昵称</label>
+    <input id="nickname" name="nickname" maxlength="20" value="{{ current_user.nickname or '' }}">
+    <p class="hint">可用中文、字母、数字、下划线、连字符；2~20 位，不能有空格。留空表示不设昵称、显示用户名。</p>
+  </div>
+
+  <div class="form-row">
+    <label for="password">当前密码（确认身份）</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+
+  <p class="hint">
+    每次改名消耗一次额度；同时改用户名和昵称会消耗两次。
+    @提及 既支持用户名，也支持昵称。
+  </p>
+
+  <div class="form-actions">
+    <button class="btn" type="submit">保存</button>
+    <a class="btn btn-ghost" href="{{ url_for('auth.profile') }}">返回个人设置</a>
+  </div>
+</form>
+{% endblock %}

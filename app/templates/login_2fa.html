@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}两步验证 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <h1>两步验证</h1>
+    <p class="auth-sub">管理员账号需要输入认证器动态码，或使用一次性恢复码。</p>
+    {% if locked %}
+      <div class="flash flash-error">尝试次数过多，请 {{ retry_after }} 秒后再试。</div>
+    {% else %}
+    <form method="post" action="{{ url_for('auth.login_2fa') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <label for="code">动态码 / 恢复码</label>
+        <input id="code" name="code" inputmode="text" autocomplete="one-time-code" required autofocus
+               placeholder="6 位动态码，或恢复码">
+      </div>
+      <div class="form-actions">
+        <button class="btn" type="submit">验证</button>
+        <a class="small" href="{{ url_for('auth.login') }}">返回登录</a>
+      </div>
+    </form>
+    {% if attempts_left is defined and attempts_left is not none %}
+      <p class="hint">剩余尝试次数：{{ attempts_left }}</p>
+    {% endif %}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

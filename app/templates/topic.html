@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, title_badge, code_card, pagination with context %}
+{% block title %}{{ topic.title }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+{% set topic_report_key = 'topic:' ~ topic.id %}
+
+<div class="topic-header">
+  <div class="row small muted">
+    <a href="{{ url_for('forum.board', slug=topic.board.slug) }}">{{ topic.board.name }}</a>
+    {% if topic.is_pinned %}<span class="badge">置顶</span>{% endif %}
+    {% if topic.is_digest %}<span class="badge badge-gold">精华</span>{% endif %}
+  </div>
+  <h1>{{ topic.title }}</h1>
+  <div class="row small muted">
+    <span>由 <a href="{{ url_for('forum.user_profile', uid=topic.author_id) }}">{{ topic.author.display_name }}</a> 发表于 {{ topic.created_at|fmt_time }}</span>
+    <span>· {{ topic.reply_count }} 回复</span>
+    <form class="inline-form" method="post" action="{{ url_for('forum.favorite', tid=topic.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-tiny btn-ghost" type="submit">{{ '★ 取消收藏' if is_favorited else '☆ 收藏' }}</button>
+    </form>
+    {% if current_user.is_admin %}
+      <form class="inline-form" method="post" action="{{ url_for('admin.pin_topic', tid=topic.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-tiny btn-ghost" type="submit">{{ '取消置顶' if topic.is_pinned else '置顶' }}</button>
+      </form>
+      <form class="inline-form" method="post" action="{{ url_for('admin.digest_topic', tid=topic.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-tiny btn-ghost" type="submit">{{ '取消加精' if topic.is_digest else '加精' }}</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<article class="post" id="floor-1">
+  <aside class="post-side">
+    {{ avatar(topic.author, 48) }}
+    <a class="username" href="{{ url_for('forum.user_profile', uid=topic.author_id) }}">{{ topic.author.display_name }}</a>
+    {{ title_badge(topic.author) }}
+    <div class="role">{{ topic.author.role_label }}</div>
+  </aside>
+  <div class="post-body">
+    <div class="post-head">
+      <span class="floor-no">1 楼</span>
+      <span>{{ topic.created_at|fmt_time }}</span>
+    </div>
+    <div class="post-content">{{ topic.content|markdown }}</div>
+    {% for card in cards %}{{ code_card(card) }}{% endfor %}
+    <div class="post-actions">
+      {% if can_modify(topic) %}
+        <a class="small" href="{{ url_for('forum.edit_topic', tid=topic.id) }}">编辑</a>
+        <form class="inline-form" method="post" action="{{ url_for('forum.delete_topic', tid=topic.id) }}"
+              data-confirm="删除主题？内容会保留在库中，列表不再显示。">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-tiny btn-ghost" type="submit">删除</button>
+        </form>
+      {% endif %}
+      {% if topic_report_key in my_reports %}
+        <span class="small muted">已举报，等待处理</span>
+      {% else %}
+        <button class="btn btn-tiny btn-ghost" type="button"
+                data-report="topic:{{ topic.id }}" data-report-label="主题《{{ topic.title }}》">举报</button>
+      {% endif %}
+    </div>
+  </div>
+</article>
+
+{% for post in posts %}
+  {% if post.is_deleted %}
+    <div class="card deleted-floor" id="floor-{{ post.floor }}">
+      {{ post.floor }} 楼：该回复已被删除（保留楼层占位）
+    </div>
+  {% else %}
+  {% set post_key = 'post:' ~ post.id %}
+  <article class="post" id="floor-{{ post.floor }}">
+    <aside class="post-side">
+      {{ avatar(post.author, 48) }}
+      <a class="username" href="{{ url_for('forum.user_profile', uid=post.author_id) }}">{{ post.author.display_name }}</a>
+      {{ title_badge(post.author) }}
+      <div class="role">{{ post.author.role_label }}</div>
+    </aside>
+    <div class="post-body">
+      <div class="post-head">
+        <span class="floor-no">{{ post.floor }} 楼</span>
+        <span>{{ post.created_at|fmt_time }}</span>
+      </div>
+      <div class="post-content">{{ post.content|markdown }}</div>
+      {% for card in cards_by_post.get(post.id, []) %}{{ code_card(card) }}{% endfor %}
+      <div class="post-actions">
+        <button class="like-btn {{ 'liked' if post.id in liked }}" type="button" data-like="{{ post.id }}">
+          ♥ <span class="like-count">{{ likes.get(post.id, 0) }}</span>
+        </button>
+        {% if can_modify(post) %}
+          <a class="small" href="{{ url_for('forum.edit_post', pid=post.id) }}">编辑</a>
+          <form class="inline-form" method="post" action="{{ url_for('forum.delete_post', pid=post.id) }}"
+                data-confirm="删除这条回复？会保留楼层占位。">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-tiny btn-ghost" type="submit">删除</button>
+          </form>
+        {% endif %}
+        {% if post_key in my_reports %}
+          <span class="small muted">已举报，等待处理</span>
+        {% else %}
+          <button class="btn btn-tiny btn-ghost" type="button"
+                  data-report="post:{{ post.id }}" data-report-label="{{ post.floor }} 楼">举报</button>
+        {% endif %}
+      </div>
+    </div>
+  </article>
+  {% endif %}
+{% endfor %}
+
+{{ pagination(pager, url_for('forum.topic', tid=topic.id)) }}
+
+<div class="card reply-form">
+  <h2>回复</h2>
+  {% if reply_quota %}
+    <p class="hint">
+      本版限额：{{ reply_quota.label }}（{{ '全站规则' if reply_quota.global else '版面规则' }}），
+      {% if reply_quota.remaining %}还剩 {{ reply_quota.remaining }} 帖{% else %}已用完，{{ reply_quota.next_at|fmt_time }}（UTC）后可再发{% endif %}。
+    </p>
+  {% endif %}
+  <form method="post" action="{{ url_for('forum.reply', tid=topic.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-row">
+      <textarea id="reply-content" name="content" maxlength="20000" placeholder="支持 Markdown；@用户名 会通知对方" required></textarea>
+      <div class="editor-toolbar">
+        <label class="btn btn-tiny btn-ghost" style="margin:0;cursor:pointer;color:var(--text)">
+          插入图片
+          <input type="file" accept="image/jpeg,image/png,image/gif,image/webp"
+                 data-upload-purpose="post" data-target="#reply-content" style="display:none">
+        </label>
+        <span class="hint">图片 ≤5MB，上传后自动插入 Markdown 图片链接。</span>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">发表回复</button>
+    </div>
+  </form>
+</div>
+
+<details class="card">
+  <summary style="cursor:pointer">插入代码卡片（HTML/CSS/JS，合计 ≤50KB，在浏览器沙箱中运行）</summary>
+  <form id="codecard-form" data-topic-id="{{ topic.id }}" style="margin-top:12px">
+    <div class="form-row">
+      <label for="cc-html">HTML</label>
+      <textarea id="cc-html" class="mono" rows="5" placeholder="<div>Hello</div>"></textarea>
+    </div>
+    <div class="form-row">
+      <label for="cc-css">CSS</label>
+      <textarea id="cc-css" class="mono" rows="4" placeholder="body { font-family: sans-serif; }"></textarea>
+    </div>
+    <div class="form-row">
+      <label for="cc-js">JavaScript</label>
+      <textarea id="cc-js" class="mono" rows="4" placeholder="console.log('hi')"></textarea>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">创建并插入</button>
+      <span class="hint" id="codecard-status">安全边界是 iframe sandbox + 严格 CSP：卡片读不到论坛登录态，也无法外联。</span>
+    </div>
+  </form>
+</details>
+
+<dialog id="report-dialog">
+  <form method="post" action="{{ url_for('forum.report') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="target_type" id="report-target-type">
+    <input type="hidden" name="target_id" id="report-target-id">
+    <h2>举报 <span class="small muted" id="report-target-label"></span></h2>
+    <div class="radio-list">
+      {% for key, label in reasons.items() %}
+        <label><input type="radio" name="reason" value="{{ key }}" required> {{ label }}</label>
+      {% endfor %}
+    </div>
+    <div class="form-row">
+      <label for="report-detail">补充说明（≤500 字，可选）</label>
+      <textarea id="report-detail" name="detail" maxlength="500" rows="3"></textarea>
+    </div>
+    <p class="hint">举报记录会永久保留；管理员处理后不支持撤销记录。</p>
+    <div class="form-actions">
+      <button class="btn btn-danger" type="submit">提交举报</button>
+      <button class="btn btn-ghost" type="button" data-close-dialog>取消</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

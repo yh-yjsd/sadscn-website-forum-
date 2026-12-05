@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, title_badge with context %}
+{% block title %}发帖限额 · {{ user.display_name }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>发帖限额</h1>
+  <div class="row">
+    <a class="small" href="{{ url_for('admin.limits') }}">← 限额列表</a>
+    <a class="small" href="{{ url_for('admin.dashboard') }}">后台首页</a>
+  </div>
+</div>
+
+<div class="card">
+  <p class="row">
+    {{ avatar(user, 36) }}
+    <strong>{{ user.display_name }}</strong>
+    {{ title_badge(user) }}
+    <span class="small muted">@{{ user.username }} · {{ user.role_label }}</span>
+  </p>
+  <p class="hint">
+    同一用户在某版同时有版面规则与全站规则时，只按版面规则计算；版面规则停用后会回落到全站规则。
+    计数包含主题与回复（含已删除），所以删帖不能重置额度。
+  </p>
+</div>
+
+<div class="table-wrap" style="margin-bottom:18px">
+  <table class="data">
+    <thead><tr><th>范围</th><th>限额</th><th>当前窗口已发</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.scope }}</td>
+        <td>{{ row.desc }}</td>
+        <td>{{ row.used }} 帖</td>
+        <td>
+          {% if row.rule.is_enabled %}<span class="badge">生效中</span>
+          {% else %}<span class="badge badge-muted">已停用</span>{% endif %}
+        </td>
+        <td>
+          <div class="row" style="gap:6px">
+            <form class="inline-form" method="post"
+                  action="{{ url_for('admin.toggle_limit', uid=user.id, lid=row.rule.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-tiny btn-ghost" type="submit">{{ '停用' if row.rule.is_enabled else '启用' }}</button>
+            </form>
+            <form class="inline-form" method="post"
+                  action="{{ url_for('admin.delete_limit', uid=user.id, lid=row.rule.id) }}"
+                  data-confirm="删除这条限额？删除后立即失效。">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-tiny btn-ghost" type="submit">删除</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">该账号目前没有发帖限额（不受限）。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form method="post" class="card">
+  <h2>新增 / 修改限额</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-grid">
+    <div class="form-row">
+      <label for="board">范围</label>
+      <select id="board" name="board">
+        <option value="all">全站所有版面</option>
+        {% for board in boards %}
+          <option value="{{ board.slug }}">{{ board.name }}</option>
+        {% endfor %}
+      </select>
+      <p class="hint">选全站＝所有版面统一按这条算；选具体版面只在该版生效。</p>
+    </div>
+
+    <div class="form-row">
+      <label for="max_posts">最多发几帖</label>
+      <input id="max_posts" type="number" name="max_posts" min="1" max="{{ max_posts }}" value="3" required>
+      <p class="hint">主题 + 回复合计，1 ~ {{ max_posts }} 帖。</p>
+    </div>
+
+    <div class="form-row">
+      <label for="window_value">时间窗长度</label>
+      <div class="row">
+        <input id="window_value" type="number" name="window_value" min="1" value="1" required>
+        <select name="window_unit" style="width:auto">
+          <option value="minute">分钟</option>
+          <option value="hour" selected>小时</option>
+          <option value="day">天</option>
+        </select>
+      </div>
+      <p class="hint">滚动窗口，最长 {{ max_window_days }} 天。</p>
+    </div>
+
+    <div class="form-row">
+      <label>是否启用</label>
+      <label class="check"><input type="checkbox" name="is_enabled" value="1" checked> 立即生效</label>
+      <p class="hint">取消勾选可先存规则但不生效（例如等公告后再开）。</p>
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <button class="btn" type="submit">保存限额</button>
+    <a class="btn btn-ghost" href="{{ url_for('admin.limits') }}">返回</a>
+  </div>
+</form>
+{% endblock %}

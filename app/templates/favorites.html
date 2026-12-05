@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import topic_row, pagination with context %}
+{% block title %}我的收藏 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>我的收藏</h1></div>
+<div class="topic-list">
+  {% for topic in pager.items %}
+    {{ topic_row(topic) }}
+  {% else %}
+    <div class="topic-row muted">还没有收藏任何主题。</div>
+  {% endfor %}
+</div>
+{{ pagination(pager, url_for('forum.favorites')) }}
+{% endblock %}

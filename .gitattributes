@@ -1,0 +1,16 @@
+# 文本文件统一按 LF 入库，Windows 检出后仍可正常运行
+* text=auto
+
+*.py   text eol=lf
+*.md   text eol=lf
+*.txt  text eol=lf
+*.html text eol=lf
+*.css  text eol=lf
+*.js   text eol=lf
+*.json text eol=lf
+
+*.db    binary
+*.png   binary
+*.jpg   binary
+*.gif   binary
+*.webp  binary

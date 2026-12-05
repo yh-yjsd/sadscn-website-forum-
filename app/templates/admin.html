@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, title_badge with context %}
+{% block title %}管理后台 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>管理后台</h1>
+  <div class="row">
+    <a class="btn btn-ghost btn-tiny" href="{{ url_for('admin.boards') }}">版块管理</a>
+    <a class="btn btn-ghost btn-tiny" href="{{ url_for('admin.limits') }}">发帖限额</a>
+    {% if current_user.is_owner %}
+      <a class="btn btn-ghost btn-tiny" href="{{ url_for('admin.users') }}">账号管理</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="stat-grid">
+  <div class="stat"><div class="num">{{ stats.pending }}</div><div class="label">待处理举报</div></div>
+  <div class="stat"><div class="num">{{ stats.today_reports }}</div><div class="label">今日新增举报</div></div>
+  <div class="stat"><div class="num">{{ stats.users }}</div><div class="label">账号总数</div></div>
+  <div class="stat"><div class="num">{{ stats.topics }}</div><div class="label">主题</div></div>
+  <div class="stat"><div class="num">{{ stats.posts }}</div><div class="label">回复</div></div>
+  <div class="stat"><div class="num">{{ stats.cards }}</div><div class="label">代码卡片</div></div>
+  <div class="stat"><div class="num">{{ stats.limits }}</div><div class="label">生效发帖限额</div></div>
+</div>
+
+<div class="spread">
+  <h2>最近举报</h2>
+  <a class="small" href="{{ url_for('admin.reports') }}">查看全部 →</a>
+</div>
+<div class="table-wrap">
+  <table class="data">
+    <thead><tr><th>#</th><th>目标</th><th>理由</th><th>举报人</th><th>状态</th><th>时间</th></tr></thead>
+    <tbody>
+      {% for report, target in recent %}
+      <tr>
+        <td>{{ report.id }}</td>
+        <td>
+          {% if target.url %}<a href="{{ target.url }}">{{ target.title|excerpt(40) }}</a>
+          {% else %}{{ target.title }}{% endif %}
+          {% if target.deleted %}<span class="badge badge-muted">内容已删除</span>{% endif %}
+        </td>
+        <td>{{ REPORT_REASONS.get(report.reason, report.reason) }}</td>
+        <td>{{ report.reporter.display_name if report.reporter else '-' }}</td>
+        <td>{{ {'pending':'待处理','resolved':'已处理','dismissed':'已驳回'}.get(report.status, report.status) }}</td>
+        <td class="small muted">{{ report.created_at|fmt_time }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">暂无举报。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

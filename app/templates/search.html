@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import topic_row with context %}
+{% block title %}搜索 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<h1>站内搜索</h1>
+<div class="card">
+  <form method="get" action="{{ url_for('forum.search') }}" class="row">
+    <input type="search" name="q" value="{{ q }}" placeholder="搜索主题标题、正文、回复内容" style="flex:1;min-width:220px" autofocus>
+    <button class="btn" type="submit">搜索</button>
+  </form>
+  <p class="hint">按时间倒序扫描最多 5000 条记录后在内存中解密匹配，不建立明文索引。</p>
+</div>
+
+{% if q %}
+  <p class="small muted">关键词 “{{ q }}” 共命中 {{ results|length }} 个主题（扫描 {{ total_scanned }} 条记录）。</p>
+  <div class="topic-list">
+    {% for topic, kind in results %}
+      <article class="topic-row">
+        <div class="topic-main">
+          <h3>
+            <span class="badge">{{ kind }}</span>
+            <a href="{{ url_for('forum.topic', tid=topic.id) }}">{{ topic.title }}</a>
+          </h3>
+          <div class="topic-meta">
+            <span>{{ topic.board.name }}</span>
+            <span>· {{ topic.author.display_name }}</span>
+            <span>· {{ topic.last_reply_at|humanize }}</span>
+          </div>
+        </div>
+      </article>
+    {% else %}
+      <div class="topic-row muted">没有找到匹配内容。</div>
+    {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

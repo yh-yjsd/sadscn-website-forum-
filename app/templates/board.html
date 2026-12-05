@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import topic_row, pagination with context %}
+{% block title %}{{ board.name }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <div>
+    <h1>{{ board.name }}</h1>
+    <p class="muted small">{{ board.description or '暂无版块说明' }}</p>
+  </div>
+  <a class="btn" href="{{ url_for('forum.new_topic', board=board.slug) }}">在本版发帖</a>
+</div>
+
+<div class="topic-list">
+  {% for topic in pager.items %}
+    {{ topic_row(topic) }}
+  {% else %}
+    <div class="topic-row muted">本版还没有主题。</div>
+  {% endfor %}
+</div>
+
+{{ pagination(pager, url_for('forum.board', slug=board.slug)) }}
+{% endblock %}

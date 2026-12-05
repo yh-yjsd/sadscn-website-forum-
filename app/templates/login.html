@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}登录 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <h1>{{ SITE_NAME }}</h1>
+    <p class="auth-sub">私密论坛 · 仅限授权成员登录</p>
+    <form method="post" action="{{ url_for('auth.login') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <div class="form-row">
+        <label for="username">用户名或昵称</label>
+        <input id="username" name="username" value="{{ username or '' }}" autocomplete="username" required autofocus>
+      </div>
+      <div class="form-row">
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="form-row">
+        <label class="check">
+          <input type="checkbox" name="remember" value="1"> 记住我
+        </label>
+      </div>
+      <div class="form-actions">
+        <button class="btn" type="submit">登录</button>
+        <a class="small" href="{{ url_for('auth.forgot') }}">忘记密码？</a>
+      </div>
+    </form>
+    <p class="hint">本站不开放注册，账号由站主统一开通。</p>
+  </div>
+</div>
+{% endblock %}

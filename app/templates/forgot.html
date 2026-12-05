@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}找回密码 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <h1>找回密码</h1>
+    <p class="auth-sub">填写账号邮箱，我们会发送 30 分钟内有效的重置链接。</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <label for="email">邮箱</label>
+        <input id="email" name="email" type="email" autocomplete="email" required autofocus>
+      </div>
+      <div class="form-actions">
+        <button class="btn" type="submit">发送重置邮件</button>
+        <a class="small" href="{{ url_for('auth.login') }}">返回登录</a>
+      </div>
+    </form>
+    <p class="hint">未配置 SMTP 时无法自助找回，请联系站主在后台重置密码。</p>
+  </div>
+</div>
+{% endblock %}

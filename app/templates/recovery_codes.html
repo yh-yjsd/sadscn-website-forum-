@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}恢复码 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="auth-wrap" style="max-width:560px">
+  <div class="auth-card">
+    <h1>恢复码（只显示这一次）</h1>
+    <p class="auth-sub">
+      设备丢失或动态码无法使用时，用任意一个恢复码登录。每个恢复码只能使用一次，
+      请离线保存（建议存进密码管理器或打印后锁好）。
+    </p>
+    <div class="recovery-codes">
+      {% for code in codes %}<code>{{ code }}</code>{% endfor %}
+    </div>
+    <div class="form-actions" style="margin-top:18px">
+      <a class="btn" href="{{ url_for('forum.index') }}">我已保存，进入论坛</a>
+    </div>
+    <p class="hint">关闭本页后将无法再次查看；需要新恢复码可在“设置 → 两步验证”重新绑定生成。</p>
+  </div>
+</div>
+{% endblock %}

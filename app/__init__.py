@@ -1,0 +1,261 @@
+"""应用工厂：登录墙、蓝图注册、模板过滤器、错误处理、启动自检。"""
+
+import logging
+
+from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask_login import current_user, logout_user
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from .config import Config
+from .crypto import key_check_valid, key_check_value
+from .extensions import csrf, db, login_manager
+from .models import Meta, Notification, Report
+
+__all__ = ["create_app", "db"]
+
+OPEN_ENDPOINTS = {
+    "auth.login",
+    "auth.login_2fa",
+    "auth.activate",
+    "auth.forgot",
+    "auth.reset",
+    "static",
+}
+
+# 2FA 绑定 / 改密期间仍允许访问的端点
+ALWAYS_ALLOWED = {"auth.logout", "static"}
+
+
+def create_app(config_overrides=None):
+    app = Flask(__name__, instance_relative_config=False)
+    app.config.from_object(Config)
+    if config_overrides:
+        app.config.update(config_overrides)
+
+    _prepare_dirs(app)
+    _configure_logging(app)
+
+    db.init_app(app)
+    _enable_sqlite_pragmas()
+    login_manager.init_app(app)
+    login_manager.login_view = "auth.login"
+    login_manager.login_message = "请先登录"
+    login_manager.login_message_category = "warn"
+    login_manager.session_protection = "strong"
+    csrf.init_app(app)
+
+    if app.config.get("TRUST_PROXY"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+    _register_blueprints(app)
+    _register_hooks(app)
+    _register_template_helpers(app)
+    _register_error_handlers(app)
+    _startup_checks(app)
+    return app
+
+
+def _prepare_dirs(app):
+    app.config["UPLOAD_DIR"].mkdir(parents=True, exist_ok=True)
+    app.config["DB_PATH"].parent.mkdir(parents=True, exist_ok=True)
+
+
+_PRAGMAS_READY = False
+
+
+def _enable_sqlite_pragmas():
+    """每条 SQLite 连接都开启外键约束与 WAL（方案 §6.2 的 PRAGMA）。"""
+    global _PRAGMAS_READY
+    if _PRAGMAS_READY:
+        return
+
+    import sqlite3
+
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    @event.listens_for(Engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, _record):
+        if not isinstance(dbapi_connection, sqlite3.Connection):
+            return
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.close()
+
+    _PRAGMAS_READY = True
+
+
+def _configure_logging(app):
+    level = logging.DEBUG if app.debug else logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    # 禁止把明文内容 / 密码 / token / 密钥写进日志：调用点自觉只记录 id 与计数
+
+
+def _register_blueprints(app):
+    from .admin import bp as admin_bp
+    from .api import bp as api_bp
+    from .attachment import bp as attachment_bp
+    from .auth import bp as auth_bp
+    from .forum import bp as forum_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(forum_bp)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(attachment_bp)
+    app.register_blueprint(api_bp)
+
+
+@login_manager.user_loader
+def load_user(user_id):
+    from .models import User
+
+    try:
+        return db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        return None
+
+
+def _register_hooks(app):
+    @app.before_request
+    def login_wall():
+        endpoint = request.endpoint
+        if endpoint in OPEN_ENDPOINTS or endpoint is None:
+            return None
+        if not current_user.is_authenticated:
+            # 密码已通过、等待 2FA 的半登录会话：只能去 2FA 页
+            if session.get("pending_2fa_uid"):
+                return redirect(url_for("auth.login_2fa"))
+            return redirect(
+                url_for("auth.login", next=request.full_path if request.query_string else request.path)
+            )
+        if not current_user.is_active:
+            # 已封禁账号的既有会话立即失效
+            logout_user()
+            session.clear()
+            return redirect(url_for("auth.login"))
+        if current_user.must_change_password:
+            if endpoint not in ALWAYS_ALLOWED | {"auth.change_password"}:
+                return redirect(url_for("auth.change_password"))
+            return None
+        if current_user.needs_totp and not current_user.totp_secret:
+            if endpoint not in ALWAYS_ALLOWED | {"auth.setup_2fa"}:
+                return redirect(url_for("auth.setup_2fa"))
+        return None
+
+    @app.after_request
+    def set_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
+
+
+def _register_template_helpers(app):
+    from .helpers import excerpt, fmt_time, humanize, render_markdown, valid_hex_color
+    from .limits import humanize_window
+
+    app.jinja_env.filters["markdown"] = render_markdown
+    app.jinja_env.filters["excerpt"] = excerpt
+    app.jinja_env.filters["fmt_time"] = fmt_time
+    app.jinja_env.filters["humanize"] = humanize
+    app.jinja_env.filters["duration"] = humanize_window
+    app.jinja_env.filters["is_hex_color"] = valid_hex_color
+
+    @app.context_processor
+    def inject_globals():
+        unread = 0
+        pending = 0
+        if current_user.is_authenticated:
+            unread = Notification.query.filter_by(user_id=current_user.id, is_read=False).count()
+            if current_user.is_admin:
+                pending = Report.query.filter_by(status="pending").count()
+        return {
+            "SITE_NAME": app.config["SITE_NAME"],
+            "SITE_URL": app.config["SITE_URL"],
+            "unread_count": unread,
+            "reports_pending": pending,
+            "CODECARD_MIN_ROLE": app.config["CODECARD_MIN_ROLE"],
+            "REPORT_REASONS": _reasons(),
+        }
+
+
+def _reasons():
+    from .models import REPORT_REASONS
+
+    return REPORT_REASONS
+
+
+def _register_error_handlers(app):
+    def _render(code, title, message):
+        if request.path.startswith("/api/"):
+            return jsonify(error=title, message=message), code
+        return render_template("error.html", code=code, title=title, message=message), code
+
+    @app.errorhandler(400)
+    def bad_request(_err):
+        return _render(400, "请求无效", "提交的数据不合法，请检查后重试。")
+
+    @app.errorhandler(403)
+    def forbidden(_err):
+        return _render(403, "没有权限", "你没有权限访问这个页面或执行这个操作。")
+
+    @app.errorhandler(404)
+    def not_found(_err):
+        return _render(404, "页面不存在", "你访问的内容不存在，或已被移除。")
+
+    @app.errorhandler(413)
+    def too_large(_err):
+        return _render(413, "文件过大", "上传内容超出大小限制。")
+
+    @app.errorhandler(429)
+    def too_many(_err):
+        return _render(429, "操作过于频繁", "请稍后再试。")
+
+    @app.errorhandler(500)
+    def server_error(err):
+        app.logger.exception("internal_error: %s", err)
+        return _render(500, "服务器错误", "服务出现异常，请稍后重试。")
+
+
+def _startup_checks(app):
+    """建表 + 轻量迁移 + 密钥自检：DATA_ENC_KEY 与数据库不匹配时拒绝启动。"""
+    with app.app_context():
+        db.create_all()
+        _ensure_schema()
+        row = db.session.get(Meta, "enc_check")
+        if row is None:
+            db.session.add(Meta(key="enc_check", value=key_check_value()))
+            db.session.commit()
+        elif not key_check_valid(row.value):
+            raise RuntimeError(
+                "DATA_ENC_KEY 与数据库不匹配：拒绝启动。请确认密钥未更换，"
+                "或使用 rotate_keys.py 完成轮换。"
+            )
+    if app.config.get("DEV_INSECURE_SECRET"):
+        app.logger.warning("SECRET_KEY 未配置，已使用临时随机值（仅适合本地调试）")
+
+
+def _ensure_schema():
+    """SQLite 轻量迁移：老库补昵称列与限额计数索引，不重建表、不动已有数据。"""
+    from sqlalchemy import text
+
+    columns = {row[1] for row in db.session.execute(text("PRAGMA table_info(users)"))}
+    if "nickname_enc" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN nickname_enc BLOB"))
+    if "nickname_bidx" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN nickname_bidx TEXT"))
+        db.session.execute(
+            text("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_nickname_bidx ON users(nickname_bidx)")
+        )
+    # 发帖限额按作者 + 时间计数，老库补上这两条索引
+    db.session.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_topics_author_time ON topics(author_id, created_at)")
+    )
+    db.session.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_posts_author_time ON posts(author_id, created_at)")
+    )
+    db.session.commit()

@@ -1,0 +1,77 @@
+{% macro avatar(user, size=32) -%}
+{% if user and user.avatar_att_id %}
+  <img class="avatar" width="{{ size }}" height="{{ size }}" src="{{ url_for('attachment.serve', aid=user.avatar_att_id) }}" alt="{{ user.display_name }} 的头像">
+{% else %}
+  <img class="avatar" width="{{ size }}" height="{{ size }}" src="{{ url_for('static', filename='default-avatar.svg') }}" alt="默认头像">
+{% endif %}
+{%- endmacro %}
+
+{% macro title_badge(user) -%}
+{% if user and user.can_have_title and user.title %}
+  <span class="title-badge" style="color:{{ user.title_color or '#8a8f98' }}">{{ user.title }}</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro user_line(user) -%}
+<span class="user-line">
+  {{ avatar(user, 28) }}
+  <a class="username" href="{{ url_for('forum.user_profile', uid=user.id) }}">{{ user.display_name }}</a>
+  {{ title_badge(user) }}
+</span>
+{%- endmacro %}
+
+{% macro pagination(pager, base) -%}
+{% if pager.pages > 1 %}
+<nav class="pager">
+  {% if pager.has_prev %}
+    <a class="btn btn-ghost" href="{{ base }}{{ '&' if '?' in base else '?' }}page={{ pager.prev_num }}">← 上一页</a>
+  {% endif %}
+  <span class="pager-info">第 {{ pager.page }} / {{ pager.pages }} 页</span>
+  {% if pager.has_next %}
+    <a class="btn btn-ghost" href="{{ base }}{{ '&' if '?' in base else '?' }}page={{ pager.next_num }}">下一页 →</a>
+  {% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{% macro code_card(card) -%}
+<div class="code-card">
+  <div class="code-card-head">
+    <span>用户代码卡片（沙箱运行）</span>
+    {% if card.is_disabled %}
+      <span class="badge badge-danger">已下架</span>
+    {% elif current_user.is_admin %}
+      <form method="post" action="{{ url_for('admin.disable_card', cid=card.id) }}" class="inline-form"
+            data-confirm="确定下架该代码卡片？原代码会留存备查。">
+        <button class="btn btn-tiny btn-ghost" type="submit">下架</button>
+      </form>
+    {% endif %}
+  </div>
+  {% if card.is_disabled %}
+    <div class="code-card-disabled">该代码卡片已被管理员下架。</div>
+  {% else %}
+    <iframe class="code-card-frame" src="{{ url_for('forum.sandbox', cid=card.id) }}"
+            sandbox="allow-scripts" loading="lazy" title="用户代码卡片"></iframe>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro topic_row(topic) -%}
+<article class="topic-row">
+  <div class="topic-main">
+    <h3>
+      {% if topic.is_pinned %}<span class="badge">置顶</span>{% endif %}
+      {% if topic.is_digest %}<span class="badge badge-gold">精华</span>{% endif %}
+      <a href="{{ url_for('forum.topic', tid=topic.id) }}">{{ topic.title }}</a>
+    </h3>
+    <div class="topic-meta">
+      {{ user_line(topic.author) }}
+      <span>· {{ topic.created_at|humanize }}</span>
+      <span>· {{ topic.reply_count }} 回复</span>
+    </div>
+  </div>
+  {% if topic.last_reply_at %}
+  <time class="topic-time">{{ topic.last_reply_at|humanize }}</time>
+  {% endif %}
+</article>
+{%- endmacro %}

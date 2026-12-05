@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, title_badge, topic_row with context %}
+{% block title %}{{ user.display_name }} 的主页 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="profile-hero"{% if user.profile_bg_att_id %}
+     style="background-image:url('{{ url_for('attachment.serve', aid=user.profile_bg_att_id) }}')"{% endif %}></div>
+
+<div class="profile-head">
+  {{ avatar(user, 72) }}
+  <div>
+    <h1>{{ user.display_name }} {{ title_badge(user) }}</h1>
+    <p class="small muted">
+      @{{ user.username }} · 角色：{{ user.role_label }} · 加入于 {{ user.created_at|fmt_time }}
+      {% if user.id == current_user.id %} · <a href="{{ url_for('auth.profile') }}">编辑我的资料</a>{% endif %}
+    </p>
+  </div>
+</div>
+
+<h2>最近主题</h2>
+<div class="topic-list" style="margin-bottom:18px">
+  {% for topic in topics %}
+    {{ topic_row(topic) }}
+  {% else %}
+    <div class="topic-row muted">还没有发过主题。</div>
+  {% endfor %}
+</div>
+
+<h2>最近回复</h2>
+<div class="topic-list">
+  {% for post in posts %}
+    <article class="topic-row">
+      <div class="topic-main">
+        <h3><a href="{{ url_for('forum.topic', tid=post.topic_id) }}#floor-{{ post.floor }}">
+          回复于 {{ post.topic.title if post.topic else '主题' }} · {{ post.floor }} 楼</a></h3>
+        <div class="post-content small">{{ post.content|markdown }}</div>
+      </div>
+      <time class="topic-time">{{ post.created_at|humanize }}</time>
+    </article>
+  {% else %}
+    <div class="topic-row muted">还没有回复过。</div>
+  {% endfor %}
+</div>
+{% endblock %}

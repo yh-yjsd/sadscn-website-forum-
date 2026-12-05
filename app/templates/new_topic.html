@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}发帖 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<h1>发帖</h1>
+<form id="draft-form" class="card" method="post" action="{{ url_for('forum.new_topic') }}"
+      data-draft-id="{{ draft.id if draft else '' }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="draft_id" id="draft-id" value="{{ draft.id if draft else '' }}">
+
+  <div class="form-row">
+    <label for="board">版块</label>
+    <select id="board" name="board" required>
+      <option value="">选择版块</option>
+      {% for board in boards %}
+        <option value="{{ board.slug }}" data-board-id="{{ board.id }}"
+                {{ 'selected' if board.slug == selected }}>{{ board.name }}</option>
+      {% endfor %}
+    </select>
+    {% if quota %}
+      <p class="hint">
+        本版限额：{{ quota.label }}（{{ '全站规则' if quota.global else '版面规则' }}），
+        {% if quota.remaining %}还剩 {{ quota.remaining }} 帖{% else %}已用完，{{ quota.next_at|fmt_time }}（UTC）后可再发{% endif %}。
+      </p>
+    {% endif %}
+  </div>
+
+  <div class="form-row">
+    <label for="title">标题（1~120 字）</label>
+    <input id="title" name="title" maxlength="120" value="{{ title or '' }}" required>
+  </div>
+
+  <div class="form-row">
+    <label for="content">正文（支持 Markdown，1~20000 字）</label>
+    <textarea id="content" name="content" maxlength="20000" required>{{ content or '' }}</textarea>
+    <div class="editor-toolbar">
+      <label class="btn btn-tiny btn-ghost" style="margin:0;cursor:pointer;color:var(--text)">
+        插入图片
+        <input type="file" accept="image/jpeg,image/png,image/gif,image/webp"
+               data-upload-purpose="post" data-target="#content" style="display:none">
+      </label>
+      <span class="draft-status" id="draft-status">草稿每 30 秒自动保存（仅自己可见）</span>
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <button class="btn" type="submit">发表主题</button>
+    <a class="btn btn-ghost" href="{{ url_for('forum.index') }}">取消</a>
+    {% if draft %}<span class="hint">已从草稿恢复（#{{ draft.id }}）</span>{% endif %}
+  </div>
+</form>
+
+<div class="card">
+  <h2>代码卡片</h2>
+  <p class="hint">主题发布后，在主题页底部的“插入代码卡片”可给首楼添加 HTML/CSS/JS 卡片（沙箱运行，合计 ≤50KB）。</p>
+</div>
+{% endblock %}

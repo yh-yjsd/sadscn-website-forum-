@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}开新账号 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>开新账号</h1>
+  <a class="small" href="{{ url_for('admin.users') }}">← 账号列表</a>
+</div>
+<form method="post" class="card" style="max-width:560px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-row">
+    <label for="username">用户名（2~32 位英文字母/数字/连字符）</label>
+    <input id="username" name="username" required>
+  </div>
+  <div class="form-row">
+    <label for="nickname">昵称（可选，可用中文）</label>
+    <input id="nickname" name="nickname" maxlength="20" placeholder="留空则界面上显示用户名">
+  </div>
+  <div class="form-row">
+    <label for="email">邮箱</label>
+    <input id="email" name="email" type="email" placeholder="配置 SMTP 时必填，用于发送激活邮件">
+  </div>
+  <div class="form-row">
+    <label for="role">初始角色</label>
+    <select id="role" name="role">
+      <option value="member" selected>会员</option>
+      <option value="contributor">贡献者</option>
+      <option value="admin">管理员（下次登录强制绑定 TOTP）</option>
+    </select>
+  </div>
+  <p class="hint">
+    已配置 SMTP：发送 48 小时有效的激活邮件，用户自行设密码。<br>
+    未配置 SMTP：生成一次性临时密码并在此页显示，用户首次登录强制改密。
+  </p>
+  <div class="form-actions">
+    <button class="btn" type="submit">创建账号</button>
+    <a class="btn btn-ghost" href="{{ url_for('admin.users') }}">取消</a>
+  </div>
+</form>
+{% endblock %}

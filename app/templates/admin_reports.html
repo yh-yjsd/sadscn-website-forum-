@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}举报处理 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>举报处理</h1>
+  <a class="small" href="{{ url_for('admin.dashboard') }}">← 后台首页</a>
+</div>
+
+<div class="tabs">
+  {% for key, label in [('pending','待处理'),('resolved','已处理'),('dismissed','已驳回'),('all','全部历史')] %}
+    <a class="tab {{ 'active' if status == key }}" href="{{ url_for('admin.reports', status=key) }}">
+      {{ label }} ({{ counts[key] }})
+    </a>
+  {% endfor %}
+</div>
+
+<p class="hint">举报记录永久保留：系统没有删除接口，内容软删除后仍可回溯原文、处理人、处理结论与备注。</p>
+
+<div class="table-wrap">
+  <table class="data">
+    <thead>
+      <tr><th>#</th><th>目标</th><th>理由 / 说明</th><th>举报人</th><th>状态 / 处理</th><th>处理</th></tr>
+    </thead>
+    <tbody>
+      {% for report, target in items %}
+      <tr>
+        <td>{{ report.id }}</td>
+        <td style="min-width:200px">
+          {% if target.url %}
+            <a href="{{ target.url }}">{{ target.title|excerpt(40) }}</a>
+          {% else %}
+            {{ target.title }}
+          {% endif %}
+          {% if target.deleted %}<span class="badge badge-muted">内容已删除</span>{% endif %}
+          <div class="small muted">{{ target.excerpt|excerpt(80) }}</div>
+        </td>
+        <td style="min-width:160px">
+          {{ reasons.get(report.reason, report.reason) }}
+          {% if report.detail %}<div class="small muted">{{ report.detail }}</div>{% endif %}
+          {% if current_user.is_admin %}<div class="small muted">举报人可见性：仅管理岗</div>{% endif %}
+        </td>
+        <td class="small">{{ report.reporter.display_name if report.reporter else '-' }}</td>
+        <td class="small">
+          <span class="badge {{ 'badge-danger' if report.status == 'pending' }}">
+            {{ status_labels.get(report.status, report.status) }}
+          </span>
+          {% if report.handler %}
+            <div class="muted">
+              {{ report.handler.display_name }} · {{ report.handled_at|fmt_time }}
+            </div>
+            <div class="muted">备注：{{ report.handle_note }}</div>
+          {% endif %}
+        </td>
+        <td style="min-width:220px">
+          {% if report.status == 'pending' %}
+          <form method="post" action="{{ url_for('admin.handle_report', rid=report.id) }}" class="handle-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="status" value="{{ status }}">
+            <div class="radio-list">
+              <label><input type="radio" name="action" value="remove" required> 删除内容（软删除）</label>
+              <label><input type="radio" name="action" value="dismiss" required> 驳回举报</label>
+            </div>
+            <textarea name="note" maxlength="500" rows="2" placeholder="处理备注（必填）" required></textarea>
+            <button class="btn btn-tiny" type="submit">提交处理</button>
+          </form>
+          {% else %}
+            <span class="small muted">已处理，记录不可删除</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">没有符合条件的举报。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

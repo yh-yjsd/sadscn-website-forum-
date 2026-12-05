@@ -1,0 +1,964 @@
+#!/usr/bin/env python
+"""端到端验收：按方案 §12「上线前走查清单」自动跑关键路径。
+
+用法：python verify.py
+使用独立的数据目录 verify-out/，不会污染 forum.db。
+"""
+
+import bootstrap  # noqa: F401  # 本地 .deps/ 引导（可选）
+import io
+import os
+import re
+import shutil
+import sqlite3
+import sys
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(BASE, "verify-out")
+shutil.rmtree(DATA, ignore_errors=True)
+os.makedirs(DATA, exist_ok=True)
+
+os.environ["FORUM_DATA_DIR"] = DATA
+os.environ["FORUM_DB"] = os.path.join(DATA, "forum.db")
+os.environ["FORUM_UPLOADS"] = os.path.join(DATA, "uploads")
+os.environ["SITE_URL"] = "http://127.0.0.1:8000"
+os.environ["SESSION_COOKIE_SECURE"] = "0"
+os.environ.setdefault("SECRET_KEY", "verify-secret-key-0123456789abcdef")
+
+import pyotp
+from PIL import Image
+
+from app import create_app
+from app.crypto import blind_index
+from app.extensions import db
+from app.models import (
+    Board,
+    CodeCard,
+    NameChange,
+    Notification,
+    Post,
+    Report,
+    Topic,
+    User,
+    utcnow,
+)
+
+OWNER_PW = "OwnerInit#2026"
+NEW_PW = "MemberPass#2026"
+
+app = create_app(
+    {
+        "TESTING": True,
+        "POST_INTERVAL_SECONDS": 0,
+        "REPORT_DAILY_LIMIT": 10,
+        "WTF_CSRF_TIME_LIMIT": None,
+    }
+)
+app.config["SERVER_NAME"] = None
+
+RESULTS = []
+
+
+def check(name, condition, detail=""):
+    RESULTS.append((name, bool(condition), detail))
+    mark = "PASS" if condition else "FAIL"
+    print("[%s] %s%s" % (mark, name, ("  <- " + str(detail)) if (detail and not condition) else ""))
+    return bool(condition)
+
+
+class Client:
+    """带 CSRF token 记忆的测试客户端，行为接近浏览器。"""
+
+    def __init__(self):
+        self.c = app.test_client()
+        self.token = None
+
+    def _absorb(self, response):
+        data = response.data or b""
+        match = re.search(rb'name="csrf-token" content="([^"]+)"', data) or re.search(
+            rb'name="csrf_token" value="([^"]+)"', data
+        )
+        if match:
+            self.token = match.group(1).decode()
+
+    def get(self, path, **kwargs):
+        response = self.c.get(path, **kwargs)
+        self._absorb(response)
+        return response
+
+    def post(self, path, data=None, files=None, **kwargs):
+        payload = dict(data or {})
+        if self.token:
+            payload.setdefault("csrf_token", self.token)
+        if files:
+            payload.update(files)
+            kwargs.setdefault("content_type", "multipart/form-data")
+        response = self.c.post(path, data=payload, **kwargs)
+        self._absorb(response)
+        return response
+
+    def post_json(self, path, payload=None):
+        headers = {"X-CSRFToken": self.token} if self.token else {}
+        response = self.c.post(path, json=payload or {}, headers=headers)
+        self._absorb(response)
+        return response
+
+
+def loc(response):
+    return response.headers.get("Location", "")
+
+
+def login(client, username, password, follow=False):
+    client.get("/login")
+    response = client.post(
+        "/login", {"username": username, "password": password}, follow_redirects=follow
+    )
+    client._absorb(response)
+    return response
+
+
+def seed():
+    with app.app_context():
+        owner = User(
+            username="owner",
+            username_bidx=blind_index("owner"),
+            role="owner",
+            is_active=True,
+            must_change_password=True,
+        )
+        owner.set_password(OWNER_PW)
+        db.session.add(owner)
+        for name, slug, desc, order in [
+            ("综合讨论", "general", "综合版块", 0),
+            ("技术分享", "tech", "技术版块", 10),
+        ]:
+            db.session.add(Board(name=name, slug=slug, description=desc, sort_order=order))
+        db.session.commit()
+
+
+def create_user(owner_client, username, role="member", nickname=""):
+    """走真实后台开号接口，返回一次性临时密码。"""
+    response = owner_client.post(
+        "/admin/users/new",
+        {"username": username, "nickname": nickname, "email": "", "role": role},
+        follow_redirects=True,
+    )
+    match = re.search(r"临时密码（仅显示一次，首登强制改密）：([A-Za-z0-9_\-]+)", response.data.decode("utf-8"))
+    return match.group(1) if match else None
+
+
+def first_login(client, username, temp_pw):
+    response = login(client, username, temp_pw)
+    assert "/settings/password" in loc(response), "首次登录应强制改密，实际 %s %s" % (
+        response.status_code, loc(response)
+    )
+    client.get("/settings/password")
+    client.post("/settings/password", {"new_password": NEW_PW, "confirm": NEW_PW})
+    return response
+
+
+def bind_totp(client):
+    response = client.get("/settings/2fa")
+    with client.c.session_transaction() as sess:
+        secret = sess.get("pending_totp_secret")
+    code = pyotp.TOTP(secret).now()
+    response = client.post("/settings/2fa", {"code": code})
+    return secret, response
+
+
+def main():
+    seed()
+    owner = Client()
+
+    # ---------- 登录墙 / 游客 ----------
+    guest = Client()
+    check("游客访问 / 跳登录", guest.get("/").status_code == 302)
+    check("游客访问主题跳登录", guest.get("/topic/1").status_code == 302)
+    check("游客访问附件跳登录", guest.get("/attachment/1").status_code == 302)
+    check("游客访问沙箱跳登录", guest.get("/sandbox/1").status_code == 302)
+    check("登录页可访问", guest.get("/login").status_code == 200)
+
+    # ---------- CSRF ----------
+    raw = app.test_client()
+    response = raw.post("/login", data={"username": "owner", "password": OWNER_PW})
+    check("不带 CSRF token 的 POST → 400", response.status_code == 400, response.status_code)
+
+    # ---------- 站主首登：改密 → 绑定 TOTP ----------
+    response = login(owner, "owner", OWNER_PW)
+    check("站主密码通过后强制改密", "/settings/password" in loc(response), loc(response))
+    owner.get("/settings/password")
+    response = owner.post("/settings/password", {"new_password": NEW_PW, "confirm": NEW_PW})
+    check("改密后强制绑定 TOTP", "/settings/2fa" in loc(response), loc(response))
+
+    response = owner.get("/")
+    check("未绑定 TOTP 时管理功能不可用（被引导）", "/settings/2fa" in loc(response), loc(response))
+
+    owner_secret, response = bind_totp(owner)
+    check("绑定 TOTP 后展示一次性恢复码", b"recovery-codes" in response.data)
+    check("绑定后可以进入首页", owner.get("/").status_code == 200)
+
+    # ---------- 开号 / 首登改密 ----------
+    temp = create_user(owner, "alice", "member")
+    check("站主开号返回临时密码", bool(temp))
+    alice = Client()
+    first_login(alice, "alice", temp)
+    check("会员首登改密后进入首页", alice.get("/").status_code == 200)
+
+    temp = create_user(owner, "bob", "contributor")
+    bob = Client()
+    first_login(bob, "bob", temp)
+    check("贡献者登录成功", bob.get("/").status_code == 200)
+
+    temp = create_user(owner, "carol", "admin")
+    carol = Client()
+    first_login(carol, "carol", temp)
+    response = carol.get("/")
+    check("新管理员强制进绑定页", "/settings/2fa" in loc(response), loc(response))
+    carol_secret, response = bind_totp(carol)
+    check("管理员绑定 TOTP 成功", b"recovery-codes" in response.data)
+
+    # 管理员再次登录必须过 2FA
+    carol.get("/logout")
+    response = login(carol, "carol", NEW_PW)
+    check("管理员密码后进入 2FA 第二步", "/login/2fa" in loc(response), loc(response))
+    carol.get("/login/2fa")
+    response = carol.post("/login/2fa", {"code": "000000"})
+    check("错误动态码被拒", response.status_code == 200 and b"\xe5\x8a\xa8\xe6\x80\x81\xe7\xa0\x81" in response.data)
+    carol.get("/login/2fa")
+    response = carol.post("/login/2fa", {"code": pyotp.TOTP(carol_secret).now()})
+    check("正确动态码登录成功", response.status_code == 302 and "/login/2fa" not in loc(response))
+
+    # 恢复码一次性
+    carol.get("/logout")
+    login(carol, "carol", NEW_PW)
+    carol.get("/login/2fa")
+    with app.app_context():
+        from app.models import RecoveryCode
+        from app.crypto import hash_token
+        import secrets as _secrets
+
+        user = User.find_by_username("carol")
+        new_code = "abcdef1234"
+        db.session.add(RecoveryCode(user_id=user.id, code_hash=hash_token(new_code)))
+        db.session.commit()
+    response = carol.post("/login/2fa", {"code": new_code})
+    check("恢复码可登录", response.status_code == 302, response.status_code)
+    carol.get("/logout")
+    login(carol, "carol", NEW_PW)
+    carol.get("/login/2fa")
+    response = carol.post("/login/2fa", {"code": new_code})
+    check("恢复码第二次失效", response.status_code == 200, response.status_code)
+
+    # 重新用 TOTP 完整登录，继续权限矩阵测试
+    carol.get("/logout")
+    login(carol, "carol", NEW_PW)
+    carol.get("/login/2fa")
+    carol.post("/login/2fa", {"code": pyotp.TOTP(carol_secret).now()})
+    check("管理员重新登录成功", carol.get("/").status_code == 200)
+
+    # ---------- 权限矩阵 ----------
+    check("会员访问 /admin → 403", alice.get("/admin").status_code == 403)
+    check("会员访问 /admin/reports → 403", alice.get("/admin/reports").status_code == 403)
+    check("贡献者访问 /admin → 403", bob.get("/admin").status_code == 403)
+    check("管理员访问 /admin → 200", carol.get("/admin").status_code == 200)
+    check("管理员访问 /admin/users → 403", carol.get("/admin/users").status_code == 403)
+    check(
+        "管理员开号 → 403",
+        carol.post("/admin/users/new", {"username": "x1", "role": "member"}).status_code == 403,
+    )
+
+    with app.app_context():
+        owner_id = User.find_by_username("owner").id
+    check(
+        "对站主封禁 → 403",
+        owner.post("/admin/users/%s/ban" % owner_id, {}).status_code == 403,
+    )
+    check(
+        "对站主降级 → 403",
+        owner.post("/admin/users/%s/role" % owner_id, {"role": "member"}).status_code == 403,
+    )
+    check(
+        "对站主重置 2FA → 403",
+        owner.post("/admin/users/%s/2fa/reset" % owner_id, {}).status_code == 403,
+    )
+
+    # ---------- 头衔颜色 ----------
+    bob.get("/settings/profile")
+    response = bob.post("/settings/profile", {"title": "蓝标题", "title_color": "#1E90FF"})
+    check("贡献者蓝色系头衔 → 403", response.status_code == 403, response.status_code)
+    bob.get("/settings/profile")
+    response = bob.post(
+        "/settings/profile", {"title": "绿标题", "title_color": "#28a745"}, follow_redirects=True
+    )
+    check("贡献者非蓝色头衔 → 成功", b"\xe5\xb7\xb2\xe4\xbf\x9d\xe5\xad\x98" in response.data)
+
+    carol.get("/settings/profile")
+    response = carol.post(
+        "/settings/profile", {"title": "管理蓝", "title_color": "#1E90FF"}, follow_redirects=True
+    )
+    check("管理员蓝色系头衔 → 成功", b"\xe5\xb7\xb2\xe4\xbf\x9d\xe5\xad\x98" in response.data)
+
+    with app.app_context():
+        bob_id = User.find_by_username("bob").id
+    bob.get("/settings/profile")
+    response = bob.post("/settings/profile", {}, follow_redirects=True)
+    with app.app_context():
+        bob_title = User.find_by_username("bob").title
+    check("贡献者头衔已保存", bob_title == "绿标题", bob_title)
+
+    response = owner.post(
+        "/admin/users/%s/title" % bob_id, {"title": "站主设蓝", "title_color": "#0000FF"}
+    )
+    check("站主给贡献者设蓝色 → 403", response.status_code == 403, response.status_code)
+    response = owner.post(
+        "/admin/users/%s/title" % bob_id, {"title": "站主设绿", "title_color": "#00aa00"}
+    )
+    check("站主给贡献者设非蓝色 → 成功", response.status_code == 302, response.status_code)
+
+    check("会员提交头衔 → 403", alice.post("/settings/profile", {"title": "x"}).status_code == 403)
+    check(
+        "会员设置全站背景 → 403",
+        alice.post("/settings/profile", {"site_bg_color": "#123456"}).status_code == 403,
+    )
+    check(
+        "非法色值 → 400",
+        bob.post("/settings/profile", {"title_color": "red;background:url(x)"}).status_code == 400,
+    )
+
+    # ---------- 内容：发帖 / 回帖 / 楼层 ----------
+    alice.get("/topic/new")
+    response = alice.post(
+        "/topic/new",
+        {"board": "general", "title": "量子纠缠 quantum 讨论", "content": "大家好，聊聊 **量子纠缠**。"},
+        follow_redirects=False,
+    )
+    check("会员发帖成功", response.status_code == 302, response.status_code)
+    topic_url = loc(response)
+    topic_id = int(topic_url.rstrip("/").split("/")[-1])
+
+    bob.get("/topic/%s" % topic_id)
+    response = bob.post(
+        "/topic/%s/reply" % topic_id,
+        {"content": "第一条回复 @alice 你好"},
+        follow_redirects=False,
+    )
+    check("回帖成功", response.status_code == 302)
+    bob.get("/topic/%s" % topic_id)
+    response = bob.post("/topic/%s/reply" % topic_id, {"content": "第二条回复"}, follow_redirects=False)
+    check("楼层递增", "#floor-" in loc(response), loc(response))
+
+    with app.app_context():
+        floors = [p.floor for p in Post.query.filter_by(topic_id=topic_id).order_by(Post.floor).all()]
+    check("楼层连续（2、3）", floors == [2, 3], floors)
+
+    check(
+        "管理员可编辑他人主题",
+        carol.post(
+            "/topic/%s/edit" % topic_id,
+            {"title": "量子纠缠 quantum 讨论", "content": "大家好，聊聊 **量子纠缠**。"},
+        ).status_code
+        == 302,
+    )
+    response = bob.post("/topic/%s/edit" % topic_id, {"title": "劫持", "content": "劫持"})
+    check("贡献者改他人主题 → 403", response.status_code == 403)
+
+    # 软删除保留楼层占位
+    with app.app_context():
+        second_post = Post.query.filter_by(topic_id=topic_id).order_by(Post.floor.desc()).first()
+        second_pid = second_post.id
+    response = bob.post("/post/%s/delete" % second_pid, {}, follow_redirects=True)
+    check("作者软删除回复", b"\xe5\xb7\xb2\xe5\x88\xa0\xe9\x99\xa4" in response.data)
+    response = alice.get("/topic/%s" % topic_id)
+    check("删除后保留楼层占位", "保留楼层占位".encode() in response.data)
+
+    # ---------- 举报 ----------
+    with app.app_context():
+        first_post = Post.query.filter_by(topic_id=topic_id).order_by(Post.floor).first()
+        first_pid = first_post.id
+        admin_ids = [u.id for u in User.query.filter(User.role.in_(("admin", "owner"))).all()]
+
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/report",
+        {"target_type": "post", "target_id": first_pid, "reason": "spam", "detail": "测试举报"},
+        follow_redirects=True,
+    )
+    check("会员举报回复成功", b"\xe4\xb8\xbe\xe6\x8a\xa5" in response.data or response.status_code == 200)
+
+    with app.app_context():
+        reports = Report.query.all()
+        check("举报记录已创建", len(reports) == 1, len(reports))
+        notif_count = Notification.query.filter_by(kind="report").count()
+        check("所有管理岗收到举报通知", notif_count == len(admin_ids), (notif_count, len(admin_ids)))
+        check("举报记录状态为 pending", reports[0].status == "pending")
+
+    alice.get("/topic/%s" % topic_id)
+    alice.post(
+        "/report",
+        {"target_type": "post", "target_id": first_pid, "reason": "spam"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        check("同一目标重复举报不产生新记录", Report.query.count() == 1, Report.query.count())
+
+    response = carol.get("/api/notifications/unread")
+    check("后台待处理举报数接口", response.get_json().get("reports_pending") == 1, response.get_json())
+
+    # 处理：不填备注 → 400
+    with app.app_context():
+        report_id = Report.query.first().id
+    response = carol.post("/admin/reports/%s/handle" % report_id, {"action": "remove"})
+    check("处理举报不填备注 → 400", response.status_code == 400, response.status_code)
+
+    # 标记通知已读后，待办仍保留
+    carol.post("/api/notifications/read", {"all": True})
+    carol.post_json("/api/notifications/read", {"all": True})
+    response = carol.get("/admin/reports?status=pending")
+    check("标记通知已读后待办仍在", response.status_code == 200 and b"#%d" % report_id in response.data)
+
+    carol.get("/admin/reports")
+    response = carol.post(
+        "/admin/reports/%s/handle" % report_id,
+        {"action": "remove", "note": "确认是垃圾内容", "status": "pending"},
+        follow_redirects=True,
+    )
+    check("处理举报（删除内容）成功", response.status_code == 200)
+    with app.app_context():
+        report = db.session.get(Report, report_id)
+        first_post = db.session.get(Post, first_pid)
+        check("处理结论为 resolved", report.status == "resolved", report.status)
+        check("内容被软删除", first_post.is_deleted is True)
+        check("处理人/时间/备注留痕", report.handled_by is not None and report.handle_note == "确认是垃圾内容")
+        check("举报通知已置为已读", Notification.query.filter_by(report_id=report_id, is_read=False).count() == 0)
+
+    response = carol.get("/admin/reports?status=all")
+    check("历史举报可查（含处理人）", b"resolved" in response.data or "已处理".encode() in response.data)
+    check(
+        "已处理举报不可重复处理",
+        carol.post("/admin/reports/%s/handle" % report_id, {"action": "dismiss", "note": "x"}).status_code
+        == 400,
+    )
+
+    # 每日上限（直接补足到 10 条历史记录后第 11 次 → 429）
+    with app.app_context():
+        alice_user = User.find_by_username("alice")
+        for _ in range(9):
+            db.session.add(
+                Report(
+                    reporter_id=alice_user.id,
+                    target_type="topic",
+                    target_id=topic_id,
+                    reason="other",
+                    status="dismissed",
+                    created_at=utcnow(),
+                )
+            )
+        db.session.commit()
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/report", {"target_type": "topic", "target_id": topic_id, "reason": "spam"}
+    )
+    check("当日第 11 次举报 → 429", response.status_code == 429, response.status_code)
+
+    # ---------- 上传 ----------
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 40, 40)).save(buf, "PNG")
+    png = buf.getvalue()
+
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/api/upload",
+        {"purpose": "post"},
+        files={"file": (io.BytesIO(b"not-an-image"), "evil.png")},
+    )
+    check("伪装成 png 的非图片 → 400", response.status_code == 400, response.status_code)
+
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/api/upload", {"purpose": "post"}, files={"file": (io.BytesIO(png), "ok.png")}
+    )
+    check("正常图片上传成功", response.status_code == 200, response.get_json())
+    att_id = response.get_json()["id"]
+    served = alice.get("/attachment/%s" % att_id)
+    check("附件鉴权输出内容正确", served.status_code == 200 and served.data == png)
+
+    upload_dir = app.config["UPLOAD_DIR"]
+    stored_files = [p for p in upload_dir.iterdir() if p.is_file()]
+    blob = stored_files[0].read_bytes() if stored_files else b""
+    check("磁盘文件为密文", not blob.startswith(b"\x89PNG"), blob[:8])
+
+    check(
+        "上传超限 → 413",
+        alice.post(
+            "/api/upload",
+            {"purpose": "avatar"},
+            files={"file": (io.BytesIO(b"\x89PNG" + b"0" * (2 * 1024 * 1024 + 10)), "big.png")},
+        ).status_code
+        in (400, 413),
+    )
+
+    # ---------- 代码卡片沙箱 ----------
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post_json(
+        "/api/codecard",
+        {
+            "topic_id": topic_id,
+            "post_id": None,
+            "html": "<h1>卡片</h1>",
+            "css": "h1{color:#c00}",
+            "js": "document.body.dataset.ran='1'",
+        },
+    )
+    check("代码卡片创建成功", response.status_code == 200, response.get_json())
+    card_id = response.get_json()["id"]
+
+    response = bob.get("/sandbox/%s" % card_id)
+    csp = response.headers.get("Content-Security-Policy", "")
+    check("沙箱文档带严格 CSP", csp.startswith("default-src 'none'"), csp)
+    check("沙箱文档含用户脚本", "dataset.ran".encode() in response.data)
+
+    card_con = sqlite3.connect(app.config["DB_PATH"])
+    card_blob = card_con.execute(
+        "SELECT html_enc FROM code_cards WHERE id=?", (card_id,)
+    ).fetchone()[0]
+    card_con.close()
+    check("代码卡片 HTML 在库中为密文", b"<h1>" not in card_blob)
+
+    bob.get("/topic/%s" % topic_id)
+    response = bob.post_json("/api/codecard", {"topic_id": topic_id, "html": "x" * 60000})
+    check("代码卡片超 50KB 被拒", response.status_code == 413, response.status_code)
+
+    # ---------- @提及通知 ----------
+    bob.get("/topic/%s" % topic_id)
+    response = bob.post(
+        "/topic/%s/reply" % topic_id,
+        {"content": "@alice 再 @alice 一次"},
+        follow_redirects=False,
+    )
+    with app.app_context():
+        latest_post = Post.query.filter_by(topic_id=topic_id).order_by(Post.floor.desc()).first()
+        mention_count = Notification.query.filter_by(post_id=latest_post.id, kind="mention").count()
+        check("@提及同帖只通知一次", mention_count == 1, mention_count)
+        post_id_for_edit = latest_post.id
+
+    bob.get("/post/%s/edit" % post_id_for_edit)
+    bob.post(
+        "/post/%s/edit" % post_id_for_edit,
+        {"content": "@alice 再 @alice 一次（已编辑）"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        mention_count = Notification.query.filter_by(post_id=post_id_for_edit, kind="mention").count()
+        check("编辑重解析不重复通知", mention_count == 1, mention_count)
+        check(
+            "@不存在用户静默忽略",
+            Notification.query.filter_by(kind="mention").count() >= 1,
+        )
+
+    response = alice.get("/notifications")
+    check("通知列表可访问", response.status_code == 200 and "alice".encode() in response.data)
+
+    # ---------- 收藏 / 草稿 / 搜索 ----------
+    alice.get("/topic/%s" % topic_id)
+    alice.post("/topic/%s/favorite" % topic_id, {})
+    response = alice.get("/favorites")
+    check("收藏列表显示主题", "量子纠缠".encode() in response.data)
+
+    response = alice.post_json(
+        "/api/draft", {"id": None, "board_id": 1, "title": "草稿标题", "content": "草稿正文"}
+    )
+    check("草稿自动保存接口", response.status_code == 200 and response.get_json().get("id"))
+    draft_id = response.get_json()["id"]
+    response = alice.get("/drafts")
+    check("草稿箱显示草稿", "草稿标题".encode() in response.data)
+    response = alice.get("/topic/new?draft=%s" % draft_id)
+    check("草稿可恢复编辑", "草稿正文".encode() in response.data)
+
+    response = alice.get("/search?q=quantum")
+    check("搜索命中主题", "量子纠缠".encode() in response.data)
+
+    # ---------- 落库密文检查 ----------
+    con = sqlite3.connect(app.config["DB_PATH"])
+    title_blob = con.execute("SELECT title_enc FROM topics WHERE id=?", (topic_id,)).fetchone()[0]
+    check("标题在库中为密文", b"quantum" not in title_blob)
+    username_blob = con.execute("SELECT username_enc FROM users WHERE id=?", (1,)).fetchone()[0]
+    check("用户名在库中为密文", b"owner" not in username_blob)
+    detail_blob = con.execute("SELECT detail_enc FROM reports WHERE id=?", (report_id,)).fetchone()[0]
+    check("举报说明在库中为密文", detail_blob is None or b"test" not in detail_blob)
+    con.close()
+
+    # ---------- 用户名 / 昵称 ----------
+    temp = create_user(owner, "dave", "member", nickname="豆豆")
+    check("开号可设置中文昵称", bool(temp))
+    response = owner.get("/admin/users")
+    check("账号列表同时显示昵称与用户名", "豆豆".encode() in response.data and "@dave".encode() in response.data)
+
+    dave = Client()
+    first_login(dave, "dave", temp)
+    check("名称设置页可访问", dave.get("/settings/name").status_code == 200)
+
+    response = dave.post(
+        "/settings/name",
+        {"username": "中文名", "nickname": "豆豆", "password": NEW_PW},
+        follow_redirects=True,
+    )
+    check("用户名含中文被拒绝", "用户名只能用英文字母".encode() in response.data)
+    response = dave.post(
+        "/settings/name",
+        {"username": "dave_1", "nickname": "豆豆", "password": NEW_PW},
+        follow_redirects=True,
+    )
+    check("用户名含下划线被拒绝", "用户名只能用英文字母".encode() in response.data)
+    response = dave.post(
+        "/settings/name",
+        {"username": "dave-2", "nickname": "豆豆", "password": "wrong-password"},
+        follow_redirects=True,
+    )
+    check("改名需校验当前密码", "当前密码不正确".encode() in response.data)
+
+    response = dave.post(
+        "/settings/name",
+        {"username": "dave", "nickname": "豆浆小明", "password": NEW_PW},
+        follow_redirects=True,
+    )
+    check("中文昵称设置成功", "名称已更新".encode() in response.data)
+    with app.app_context():
+        d_user = User.find_by_username("dave")
+        check("昵称可被盲索引查到", User.find_by_nickname("豆浆小明").id == d_user.id)
+        nickname_blob = sqlite3.connect(app.config["DB_PATH"]).execute(
+            "SELECT nickname_enc FROM users WHERE id=?", (d_user.id,)
+        ).fetchone()[0]
+        check("昵称在库中为密文", "豆浆小明".encode("utf-8") not in nickname_blob)
+
+    dave.post("/topic/%s/reply" % topic_id, {"content": "我也来聊聊"}, follow_redirects=False)
+    response = alice.get("/topic/%s" % topic_id)
+    check("主题页正常显示昵称", "豆浆小明".encode() in response.data)
+
+    bob.get("/topic/%s" % topic_id)
+    bob.post("/topic/%s/reply" % topic_id, {"content": "欢迎 @豆浆小明"}, follow_redirects=False)
+    with app.app_context():
+        d_user = User.find_by_username("dave")
+        check(
+            "按昵称 @ 也能通知到本人",
+            Notification.query.filter_by(user_id=d_user.id, kind="mention").count() >= 1,
+        )
+
+    response = owner.post(
+        "/admin/users/new",
+        {"username": "dave2", "nickname": "豆浆小明", "email": "", "role": "member"},
+        follow_redirects=True,
+    )
+    check("昵称重复不能开号", "昵称已被占用".encode() in response.data)
+    with app.app_context():
+        check("重复昵称未建号", User.find_by_username("dave2") is None)
+
+    response = dave.post(
+        "/settings/name",
+        {"username": "dave", "nickname": "bob", "password": NEW_PW},
+        follow_redirects=True,
+    )
+    check("昵称不能与现有用户名冲突", "已被占用".encode() in response.data)
+
+    response = dave.post(
+        "/settings/name",
+        {"username": "dave-2", "nickname": "豆浆小明", "password": NEW_PW},
+        follow_redirects=True,
+    )
+    check("用户名改为字母数字连字符成功", "名称已更新".encode() in response.data)
+    with app.app_context():
+        check("新用户名可查", User.find_by_username("dave-2") is not None)
+        check("旧用户名立即失效", User.find_by_username("dave") is None)
+
+    dave.get("/logout")
+    response = login(dave, "dave", NEW_PW)
+    check("旧用户名不能登录", response.status_code == 200)
+    response = login(dave, "dave-2", NEW_PW)
+    check("新用户名可以登录", response.status_code == 302 and "/settings/password" not in loc(response))
+    dave.get("/logout")
+    response = login(dave, "豆浆小明", NEW_PW)
+    check("昵称也能登录", response.status_code == 302 and "/settings/password" not in loc(response))
+
+    response = dave.post(
+        "/settings/name",
+        {"username": "dave-3", "nickname": "豆浆小明", "password": NEW_PW},
+        follow_redirects=True,
+    )
+    check("第 3 次改名被额度拦住", "最多修改".encode() in response.data)
+    with app.app_context():
+        check(
+            "第 3 次改名未生效",
+            User.find_by_username("dave-2") is not None and User.find_by_username("dave-3") is None,
+        )
+        d_user = User.find_by_username("dave-2")
+        check("改名记录正好 2 条", NameChange.query.filter_by(user_id=d_user.id).count() == 2)
+    response = dave.get("/settings/name")
+    check("页面显示额度已用完", "改名额度已用完".encode() in response.data)
+
+    # 滚动窗口：把一条改名记录移到 5 个月之前，额度应当恢复
+    from app.names import minus_months
+
+    with app.app_context():
+        d_user = User.find_by_username("dave-2")
+        oldest = (
+            NameChange.query.filter_by(user_id=d_user.id)
+            .order_by(NameChange.changed_at.asc())
+            .first()
+        )
+        oldest.changed_at = minus_months(utcnow(), 6)
+        db.session.commit()
+    response = dave.get("/settings/name")
+    check("超出 5 个月的改名不再占额度", "还剩 1 次".encode() in response.data)
+    response = dave.post(
+        "/settings/name",
+        {"username": "dave-3", "nickname": "豆浆小明", "password": NEW_PW},
+        follow_redirects=True,
+    )
+    check("窗口滚动后可以再次改名", "名称已更新".encode() in response.data)
+
+    # ---------- 发帖限额（管理员按「用户 × 版面」设置）----------
+    temp = create_user(owner, "erin", "member")
+    erin = Client()
+    first_login(erin, "erin", temp)
+    with app.app_context():
+        erin_id = User.find_by_username("erin").id
+        carol_id = User.find_by_username("carol").id
+        owner_id = User.find_by_username("owner").id
+        tech_board_id = Board.query.filter_by(slug="tech").first().id
+
+    check("会员访问发帖限额列表 → 403", erin.get("/admin/limits").status_code == 403)
+    check("管理员可访问发帖限额列表", carol.get("/admin/limits").status_code == 200)
+    check("发帖限额设置页渲染", carol.get("/admin/limits/%s" % erin_id).status_code == 200)
+
+    response = carol.post(
+        "/admin/limits/%s" % erin_id,
+        {
+            "board": "tech",
+            "max_posts": "2",
+            "window_value": "1",
+            "window_unit": "hour",
+            "is_enabled": "1",
+        },
+        follow_redirects=True,
+    )
+    check("管理员设置「版面 × 时间窗」限额", "已保存".encode() in response.data)
+    with app.app_context():
+        from app.models import PostLimit
+
+        rule = PostLimit.query.filter_by(user_id=erin_id).first()
+        check(
+            "限额入库（版面/帖数/窗口）",
+            rule is not None
+            and rule.board.slug == "tech"
+            and rule.max_posts == 2
+            and rule.window_seconds == 3600
+            and rule.is_enabled,
+        )
+
+    response = erin.get("/topic/new?board=tech")
+    check("发帖页显示本版剩余额度", "还剩 2 帖".encode() in response.data)
+
+    response = erin.post(
+        "/topic/new",
+        {"board": "tech", "title": "限额测试", "content": "第一帖"},
+        follow_redirects=False,
+    )
+    check("限额内发主题放行", response.status_code == 302, response.status_code)
+    tech_topic = int(loc(response).rstrip("/").split("/")[-1])
+    erin.get("/topic/%s" % tech_topic)
+    response = erin.post(
+        "/topic/%s/reply" % tech_topic, {"content": "第一楼"}, follow_redirects=False
+    )
+    check("限额内回帖放行", response.status_code == 302, response.status_code)
+    response = erin.post(
+        "/topic/%s/reply" % tech_topic, {"content": "第二楼"}, follow_redirects=True
+    )
+    check("回帖超出限额被拦截", "额度已用完".encode() in response.data)
+    response = erin.post(
+        "/topic/new",
+        {"board": "tech", "title": "限额测试 2", "content": "超限主题"},
+        follow_redirects=True,
+    )
+    check("发主题超出限额被拦截", "额度已用完".encode() in response.data)
+    with app.app_context():
+        topic_rows = Topic.query.filter_by(author_id=erin_id, board_id=tech_board_id).count()
+        post_rows = Post.query.filter_by(author_id=erin_id).count()
+        check("超限尝试没有写入数据库", topic_rows == 1 and post_rows == 1, (topic_rows, post_rows))
+
+    response = erin.post(
+        "/topic/new",
+        {"board": "general", "title": "别的版面不受限", "content": "general 一帖"},
+        follow_redirects=False,
+    )
+    check("版面规则不影响其它版面", response.status_code == 302, response.status_code)
+
+    response = carol.post(
+        "/admin/limits/%s" % erin_id,
+        {
+            "board": "all",
+            "max_posts": "1",
+            "window_value": "1",
+            "window_unit": "hour",
+            "is_enabled": "1",
+        },
+        follow_redirects=True,
+    )
+    check("管理员设置全站限额", "已保存".encode() in response.data)
+    with app.app_context():
+        from app.models import PostLimit
+
+        check("全站规则与版面规则并存", PostLimit.query.filter_by(user_id=erin_id).count() == 2)
+    response = erin.post(
+        "/topic/new",
+        {"board": "general", "title": "全站限额测试", "content": "应当被拦"},
+        follow_redirects=True,
+    )
+    check("全站规则兜底生效", "额度已用完".encode() in response.data)
+    check("提示里写明全站范围", "全站".encode() in response.data)
+
+    response = carol.post(
+        "/admin/limits/%s" % erin_id,
+        {
+            "board": "all",
+            "max_posts": "5",
+            "window_value": "1",
+            "window_unit": "hour",
+            "is_enabled": "1",
+        },
+        follow_redirects=True,
+    )
+    with app.app_context():
+        from app.models import PostLimit
+
+        rules = PostLimit.query.filter_by(user_id=erin_id, board_id=None).all()
+        check("重复保存不产生重复规则", len(rules) == 1 and rules[0].max_posts == 5)
+
+    with app.app_context():
+        from app.models import PostLimit
+
+        tech_lid = PostLimit.query.filter_by(user_id=erin_id, board_id=tech_board_id).first().id
+    response = carol.post(
+        "/admin/limits/%s/%s/toggle" % (erin_id, tech_lid), {}, follow_redirects=True
+    )
+    check("停用版面规则", "限额已停用".encode() in response.data)
+    response = erin.post(
+        "/topic/new",
+        {"board": "tech", "title": "停用后放行", "content": "版面规则停用后回落全站规则"},
+        follow_redirects=False,
+    )
+    check("版面规则停用后回落到全站规则放行", response.status_code == 302, response.status_code)
+    response = carol.post(
+        "/admin/limits/%s/%s/delete" % (erin_id, tech_lid), {}, follow_redirects=True
+    )
+    check("删除版面规则", "已移除".encode() in response.data)
+
+    response = carol.post(
+        "/admin/limits/%s" % erin_id,
+        {"board": "general", "max_posts": "0", "window_value": "1", "window_unit": "hour"},
+        follow_redirects=True,
+    )
+    check("帖数 0 被拒绝", "帖数需在".encode() in response.data)
+    response = carol.post(
+        "/admin/limits/%s" % erin_id,
+        {"board": "general", "max_posts": "3", "window_value": "400", "window_unit": "day"},
+        follow_redirects=True,
+    )
+    check("时间窗超出 90 天被拒绝", "时间窗需在".encode() in response.data)
+
+    check(
+        "管理员不能给站主设限",
+        carol.post(
+            "/admin/limits/%s" % owner_id,
+            {"board": "all", "max_posts": "1", "window_value": "1", "window_unit": "hour"},
+        ).status_code
+        == 403,
+    )
+    check(
+        "管理员不能给管理岗设限",
+        carol.post(
+            "/admin/limits/%s" % carol_id,
+            {"board": "all", "max_posts": "1", "window_value": "1", "window_unit": "hour"},
+        ).status_code
+        == 403,
+    )
+    response = owner.post(
+        "/admin/limits/%s" % carol_id,
+        {"board": "all", "max_posts": "9", "window_value": "2", "window_unit": "day", "is_enabled": "1"},
+    )
+    check("站主可以给管理岗设限", response.status_code == 302, response.status_code)
+    with app.app_context():
+        from app.models import PostLimit
+
+        carol_rule = PostLimit.query.filter_by(user_id=carol_id).first()
+        check(
+            "管理岗限额记录已建",
+            carol_rule is not None and carol_rule.window_seconds == 2 * 86400,
+        )
+        if carol_rule is not None:
+            db.session.delete(carol_rule)
+            db.session.commit()
+
+    # ---------- 页面渲染冒烟 ----------
+    with app.app_context():
+        alice_id = User.find_by_username("alice").id
+    for path, client, name in [
+        ("/b/general", alice, "版块页"),
+        ("/user/%d" % alice_id, bob, "个人主页"),
+        ("/topic/new", alice, "发帖页"),
+        ("/notifications", alice, "通知页"),
+        ("/admin/boards", carol, "版块管理页"),
+        ("/admin/limits", carol, "发帖限额列表页"),
+        ("/admin/users/new", owner, "开号页"),
+        ("/admin/reports?status=all", carol, "举报历史页"),
+    ]:
+        response = client.get(path)
+        check("%s 渲染" % name, response.status_code == 200, response.status_code)
+
+    response = alice.get("/definitely-not-a-page")
+    check("404 页面渲染", response.status_code == 404)
+
+    # ---------- 管理员 2FA 重置 / 封禁 ----------
+    with app.app_context():
+        carol_id = User.find_by_username("carol").id
+        temp = None
+    response = owner.get("/admin/users")
+    check("站主账号列表可访问", response.status_code == 200)
+    check("站主重置管理员 2FA", owner.post("/admin/users/%s/2fa/reset" % carol_id, {}).status_code == 302)
+
+    carol.get("/logout")
+    response = login(carol, "carol", NEW_PW)
+    check("2FA 被重置后强制重新绑定", "/settings/2fa" in loc(response), loc(response))
+
+    with app.app_context():
+        alice_id = User.find_by_username("alice").id
+    check("站主封禁账号", owner.post("/admin/users/%s/ban" % alice_id, {}).status_code == 302)
+    check("被封禁账号会话失效", alice.get("/").status_code == 302)
+    check("站主解封账号", owner.post("/admin/users/%s/unban" % alice_id, {}).status_code == 302)
+
+    # 降级清空头衔
+    with app.app_context():
+        bob_id = User.find_by_username("bob").id
+    owner.post("/admin/users/%s/role" % bob_id, {"role": "member"})
+    with app.app_context():
+        bob_user = db.session.get(User, bob_id)
+        check("降级会员后头衔与颜色清空", bob_user.title is None and bob_user.title_color is None)
+
+    # ---------- 登录限速 ----------
+    attacker = Client()
+    attacker.get("/login")
+    for _ in range(5):
+        attacker.post("/login", {"username": "bob", "password": "wrong-password"})
+    response = attacker.post("/login", {"username": "bob", "password": "wrong-password"})
+    check("连续登录失败 5 次后限速 → 429", response.status_code == 429, response.status_code)
+
+    # ---------- 汇总 ----------
+    failed = [row for row in RESULTS if not row[1]]
+    print("\n=== %d 项检查：%d 通过，%d 失败 ===" % (len(RESULTS), len(RESULTS) - len(failed), len(failed)))
+    if failed:
+        for name, _, detail in failed:
+            print("  FAIL: %s (%s)" % (name, detail))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

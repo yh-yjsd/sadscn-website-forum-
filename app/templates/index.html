@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import topic_row with context %}
+{% block title %}{{ SITE_NAME }}{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>{{ SITE_NAME }}</h1>
+  <p class="muted">班级 / 社团 / 团队内部交流的小论坛：版块 → 主题 → 楼层，全站登录可见。</p>
+  <div class="stats">
+    <span>主题 {{ stats.topics }}</span>
+    <span>回复 {{ stats.posts }}</span>
+    <span>成员 {{ stats.users }}</span>
+  </div>
+</section>
+
+<div class="board-grid" style="margin-bottom:20px">
+  {% for board in boards %}
+    <a class="card board-card" href="{{ url_for('forum.board', slug=board.slug) }}">
+      <h3>{{ board.name }}</h3>
+      <p class="small muted">{{ board.description or '暂无版块说明' }}</p>
+      <span class="small muted">{{ board.topic_count }} 个主题</span>
+    </a>
+  {% else %}
+    <div class="card muted">还没有版块，等待管理员创建。</div>
+  {% endfor %}
+</div>
+
+<div class="spread page-head">
+  <h2>最新主题</h2>
+  <a class="btn btn-ghost btn-tiny" href="{{ url_for('forum.new_topic') }}">发帖</a>
+</div>
+<div class="topic-list">
+  {% for topic in latest %}
+    {{ topic_row(topic) }}
+  {% else %}
+    <div class="topic-row muted">还没有主题，来发第一帖吧。</div>
+  {% endfor %}
+</div>
+{% endblock %}

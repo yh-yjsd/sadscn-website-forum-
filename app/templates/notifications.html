@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}我的通知 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>我的通知</h1>
+  <button class="btn btn-ghost btn-tiny" type="button" id="mark-all-read">全部标为已读</button>
+</div>
+
+{% if notifications %}
+<div class="notify-list">
+  {% for n in notifications %}
+    <div class="notify-item {{ '' if n.is_read else 'unread' }}">
+      {% if not n.is_read %}<span class="dot"></span>{% endif %}
+      <div style="flex:1">
+        {% if n.kind == 'report' %}
+          <a href="{{ url_for('admin.reports') }}" data-notify-id="{{ n.id }}">
+            <strong>{{ n.actor.display_name if n.actor else '用户' }}</strong> 提交了一条举报
+          </a>
+          <span class="badge badge-danger">待处理</span>
+        {% else %}
+          <a href="{{ n.url }}" data-notify-id="{{ n.id }}">
+            <strong>{{ n.actor.display_name if n.actor else '用户' }}</strong> 在主题中提到了你
+          </a>
+        {% endif %}
+        <div class="small muted">{{ n.created_at|humanize }} · {{ n.created_at|fmt_time }}</div>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card muted">还没有通知。</div>
+{% endif %}
+{% endblock %}

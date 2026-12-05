@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.env
+forum.db
+forum.db-wal
+forum.db-shm
+uploads/
+instance/
+.deps/
+.backup/
+.pytest_cache/
+audit.log
+verify-out/
+rotate-out/

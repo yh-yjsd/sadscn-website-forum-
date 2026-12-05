@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar with context %}
+{% block title %}发帖限额 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>发帖限额</h1>
+  <a class="small" href="{{ url_for('admin.dashboard') }}">← 后台首页</a>
+</div>
+
+<form class="card" method="get" action="{{ url_for('admin.limits') }}">
+  <div class="form-row">
+    <label for="q">按用户名 / 昵称搜索</label>
+    <div class="row">
+      <input id="q" name="q" value="{{ q }}" placeholder="留空显示全部账号">
+      <button class="btn btn-tiny" type="submit">搜索</button>
+    </div>
+  </div>
+</form>
+
+<p class="hint">
+  限额按「用户 × 版面」设置：某人在某版、多长时间内最多发几帖。主题与回复都计入，且包含已删除内容（删帖不能重置额度）。
+  版面规则优先于全站规则；停用的规则不生效。
+</p>
+
+<div class="table-wrap">
+  <table class="data">
+    <thead><tr><th>#</th><th>用户</th><th>角色</th><th>已设限额</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.user.id }}</td>
+        <td>
+          <span class="row">{{ avatar(row.user, 24) }}<strong>{{ row.user.display_name }}</strong></span>
+          <div class="small muted">@{{ row.user.username }}</div>
+        </td>
+        <td class="small">{{ row.user.role_label }}</td>
+        <td class="small">
+          {% for rule in row.rules %}
+            <div>
+              <span class="badge{{ '' if rule.is_enabled else ' badge-muted' }}">{{ '全站' if rule.board_id is none else (rule.board.name if rule.board else '已删除版面') }}</span>
+              每 {{ rule.window_seconds|duration }}最多 {{ rule.max_posts }} 帖
+              {% if not rule.is_enabled %}<span class="muted">（停用）</span>{% endif %}
+            </div>
+          {% else %}
+            <span class="muted">无限制</span>
+          {% endfor %}
+        </td>
+        <td>
+          {% if can_limit(row.user) %}
+            <a class="btn btn-tiny btn-ghost" href="{{ url_for('admin.user_limits', uid=row.user.id) }}">设置</a>
+          {% else %}
+            <span class="small muted">{{ '站主不受限' if row.user.is_owner else '需站主操作' }}</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">没有匹配的账号。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

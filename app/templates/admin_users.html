@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, title_badge with context %}
+{% block title %}账号管理 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>账号管理</h1>
+  <div class="row">
+    <a class="btn btn-tiny" href="{{ url_for('admin.new_user') }}">开新账号</a>
+    <a class="small" href="{{ url_for('admin.dashboard') }}">← 后台首页</a>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table class="data">
+    <thead>
+      <tr><th>#</th><th>用户</th><th>角色</th><th>头衔</th><th>2FA</th><th>状态</th><th>操作</th></tr>
+    </thead>
+    <tbody>
+      {% for user in users %}
+      <tr>
+        <td>{{ user.id }}</td>
+        <td>
+          <span class="row">
+            {{ avatar(user, 28) }}
+            <strong>{{ user.display_name }}</strong>
+            {{ title_badge(user) }}
+          </span>
+          <div class="small muted">@{{ user.username }} · {{ user.email or '无邮箱' }}</div>
+        </td>
+        <td>
+          {% if user.is_owner %}
+            <span class="badge badge-gold">站主</span>
+          {% else %}
+            <form method="post" action="{{ url_for('admin.set_role', uid=user.id) }}" class="row">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <select name="role" style="width:auto">
+                {% for role in ['member', 'contributor', 'admin'] %}
+                  <option value="{{ role }}" {{ 'selected' if user.role == role }}>{{ {'member':'会员','contributor':'贡献者','admin':'管理员'}[role] }}</option>
+                {% endfor %}
+              </select>
+              <button class="btn btn-tiny btn-ghost" type="submit">改</button>
+            </form>
+          {% endif %}
+        </td>
+        <td>
+          {% if user.can_have_title %}
+            {% if user.title %}{{ title_badge(user) }}{% else %}<span class="muted small">未设置</span>{% endif %}
+            <details>
+              <summary class="small" style="cursor:pointer">设置头衔</summary>
+              <form method="post" action="{{ url_for('admin.set_title', uid=user.id) }}" style="margin-top:6px">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input name="title" maxlength="20" value="{{ user.title or '' }}" placeholder="头衔">
+                <input name="title_color" maxlength="7" value="{{ user.title_color or '' }}" placeholder="#RRGGBB" style="margin-top:4px">
+                <button class="btn btn-tiny" type="submit" style="margin-top:4px">保存</button>
+              </form>
+            </details>
+          {% else %}
+            <span class="muted small">无资格</span>
+          {% endif %}
+        </td>
+        <td class="small">
+          {% if user.totp_secret %}<span class="badge">已绑定</span>{% else %}<span class="badge badge-muted">未绑定</span>{% endif %}
+          {% if user.needs_totp %}<span class="small muted">强制</span>{% endif %}
+        </td>
+        <td class="small">
+          {% if user.is_active %}<span class="badge">正常</span>{% else %}<span class="badge badge-danger">封禁/未激活</span>{% endif %}
+          {% if user.must_change_password %}<div class="muted">待改密</div>{% endif %}
+        </td>
+        <td>
+          <div class="row" style="gap:6px">
+            {% if user.is_owner %}
+              <span class="small muted">站主账号受保护</span>
+            {% else %}
+              {% if user.is_active %}
+                <form class="inline-form" method="post" action="{{ url_for('admin.ban_user', uid=user.id) }}" data-confirm="封禁该账号？">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="btn btn-tiny btn-ghost" type="submit">封禁</button>
+                </form>
+              {% else %}
+                <form class="inline-form" method="post" action="{{ url_for('admin.unban_user', uid=user.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="btn btn-tiny btn-ghost" type="submit">解封</button>
+                </form>
+              {% endif %}
+              <form class="inline-form" method="post" action="{{ url_for('admin.reset_password', uid=user.id) }}" data-confirm="重置该账号密码？将生成临时密码。">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-tiny btn-ghost" type="submit">重置密码</button>
+              </form>
+              {% if user.needs_totp and user.totp_secret %}
+                <form class="inline-form" method="post" action="{{ url_for('admin.reset_2fa', uid=user.id) }}" data-confirm="重置该账号 2FA？">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="btn btn-tiny btn-ghost" type="submit">重置 2FA</button>
+                </form>
+              {% endif %}
+            {% endif %}
+            {% if user.avatar_att_id %}
+              <form class="inline-form" method="post" action="{{ url_for('admin.reset_avatar', uid=user.id) }}" data-confirm="把该账号头像重置为默认？原图仍保留审计。">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-tiny btn-ghost" type="submit">重置头像</button>
+              </form>
+            {% endif %}
+            {% if not user.is_owner %}
+              <a class="btn btn-tiny btn-ghost" href="{{ url_for('admin.user_limits', uid=user.id) }}">发帖限额</a>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

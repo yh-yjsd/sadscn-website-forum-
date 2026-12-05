@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}版块管理 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>版块管理</h1>
+  <a class="small" href="{{ url_for('admin.dashboard') }}">← 后台首页</a>
+</div>
+
+<div class="table-wrap" style="margin-bottom:18px">
+  <table class="data">
+    <thead><tr><th>排序</th><th>名称</th><th>slug</th><th>说明</th><th>主题数</th><th>编辑</th></tr></thead>
+    <tbody>
+      {% for board in boards %}
+      <tr>
+        <td>{{ board.sort_order }}</td>
+        <td>{{ board.name }}</td>
+        <td class="mono small">{{ board.slug }}</td>
+        <td class="small muted">{{ board.description }}</td>
+        <td>{{ board.topic_count }}</td>
+        <td>
+          <details>
+            <summary class="small" style="cursor:pointer">修改</summary>
+            <form method="post" style="margin-top:8px">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="id" value="{{ board.id }}">
+              <div class="form-grid">
+                <div class="form-row"><label>名称</label><input name="name" value="{{ board.name }}" required></div>
+                <div class="form-row"><label>slug</label><input name="slug" value="{{ board.slug }}" required></div>
+                <div class="form-row"><label>说明</label><input name="description" value="{{ board.description }}"></div>
+                <div class="form-row"><label>排序</label><input type="number" name="sort_order" value="{{ board.sort_order }}"></div>
+              </div>
+              <button class="btn btn-tiny" type="submit">保存</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">还没有版块。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>新增版块</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grid">
+      <div class="form-row">
+        <label for="name">名称</label>
+        <input id="name" name="name" maxlength="64" required placeholder="例如：技术讨论">
+      </div>
+      <div class="form-row">
+        <label for="slug">slug（小写字母/数字/短横线）</label>
+        <input id="slug" name="slug" maxlength="32" required placeholder="tech">
+      </div>
+      <div class="form-row">
+        <label for="description">说明</label>
+        <input id="description" name="description" maxlength="255">
+      </div>
+      <div class="form-row">
+        <label for="sort_order">排序（数字越小越靠前）</label>
+        <input id="sort_order" type="number" name="sort_order" value="0">
+      </div>
+    </div>
+    <div class="form-actions"><button class="btn" type="submit">创建版块</button></div>
+  </form>
+</div>
+{% endblock %}

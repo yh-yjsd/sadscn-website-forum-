@@ -1,0 +1,643 @@
+"""论坛内容：版块 / 主题 / 楼层 / 编辑 / 软删除 / 收藏 / 草稿 / 搜索 / 个人主页 / 沙箱。"""
+
+from datetime import datetime
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+from flask_login import current_user, login_required
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+
+from .extensions import db
+from .helpers import (
+    can_modify,
+    notify_mentions,
+    page_arg,
+    paginate,
+    post_allowed,
+)
+from .limits import block_message, quota_state
+from .models import (
+    REPORT_REASONS,
+    Board,
+    CodeCard,
+    Draft,
+    Favorite,
+    Like,
+    Notification,
+    Post,
+    Report,
+    Topic,
+    User,
+    utcnow,
+)
+
+bp = Blueprint("forum", __name__)
+
+TOPICS_PER_PAGE = 20
+POSTS_PER_PAGE = 30
+TITLE_MAX = 120
+CONTENT_MAX = 20000
+
+
+def _clean_text(value, max_len):
+    value = (value or "").strip()
+    if len(value) > max_len:
+        value = value[:max_len]
+    return value
+
+
+def _valid_post_text(title=None, content=None):
+    if title is not None and not (1 <= len(title) <= TITLE_MAX):
+        return "标题长度需在 1~%d 字之间" % TITLE_MAX
+    if content is not None and not (1 <= len(content) <= CONTENT_MAX):
+        return "正文长度需在 1~%d 字之间" % CONTENT_MAX
+    return None
+
+
+def _topic_or_404(tid):
+    topic = db.session.get(Topic, tid)
+    if topic is None:
+        abort(404)
+    return topic
+
+
+# --------------------------------------------------------------------------- #
+# 首页 / 版块
+# --------------------------------------------------------------------------- #
+
+@bp.route("/")
+def index():
+    boards = Board.query.order_by(Board.sort_order.asc(), Board.id.asc()).all()
+    latest = (
+        Topic.query.filter_by(is_deleted=False)
+        .order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
+        .limit(15)
+        .all()
+    )
+    stats = {
+        "topics": Topic.query.filter_by(is_deleted=False).count(),
+        "posts": Post.query.filter_by(is_deleted=False).count(),
+        "users": User.query.filter_by(is_active=True).count(),
+    }
+    return render_template("index.html", boards=boards, latest=latest, stats=stats)
+
+
+@bp.route("/b/<slug>")
+def board(slug):
+    board_obj = Board.query.filter_by(slug=slug).first()
+    if board_obj is None:
+        abort(404)
+    page = page_arg()
+    query = (
+        Topic.query.filter_by(board_id=board_obj.id, is_deleted=False)
+        .order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
+    )
+    pager = paginate(query, page, TOPICS_PER_PAGE)
+    return render_template("board.html", board=board_obj, pager=pager)
+
+
+# --------------------------------------------------------------------------- #
+# 主题详情
+# --------------------------------------------------------------------------- #
+
+@bp.route("/topic/<int:tid>")
+def topic(tid):
+    topic_obj = _topic_or_404(tid)
+    if topic_obj.is_deleted:
+        abort(404)
+    page = page_arg()
+    query = Post.query.filter_by(topic_id=tid).order_by(Post.floor.asc())
+    pager = paginate(query, page, POSTS_PER_PAGE)
+    posts = pager.items
+
+    post_ids = [post.id for post in posts if not post.is_deleted]
+    likes = {}
+    liked = set()
+    if post_ids:
+        rows = (
+            db.session.query(Like.post_id, func.count(Like.user_id))
+            .filter(Like.post_id.in_(post_ids))
+            .group_by(Like.post_id)
+            .all()
+        )
+        likes = dict(rows)
+        liked = {
+            row.post_id
+            for row in Like.query.filter(
+                Like.user_id == current_user.id, Like.post_id.in_(post_ids)
+            ).all()
+        }
+
+    cards = (
+        CodeCard.query.filter_by(topic_id=tid)
+        .filter(CodeCard.post_id.is_(None))
+        .order_by(CodeCard.id.asc())
+        .all()
+    )
+    cards_by_post = {}
+    reply_cards = (
+        CodeCard.query.filter_by(topic_id=tid)
+        .filter(CodeCard.post_id.isnot(None))
+        .order_by(CodeCard.id.asc())
+        .all()
+    )
+    for card in reply_cards:
+        cards_by_post.setdefault(card.post_id, []).append(card)
+
+    is_favorited = (
+        Favorite.query.filter_by(user_id=current_user.id, topic_id=tid).first() is not None
+    )
+    my_reports = {
+        row.target_type + ":" + str(row.target_id)
+        for row in Report.query.filter_by(reporter_id=current_user.id, status="pending").all()
+    }
+    author = db.session.get(User, topic_obj.author_id)
+
+    return render_template(
+        "topic.html",
+        topic=topic_obj,
+        author=author,
+        pager=pager,
+        posts=posts,
+        likes=likes,
+        liked=liked,
+        cards=cards,
+        cards_by_post=cards_by_post,
+        is_favorited=is_favorited,
+        my_reports=my_reports,
+        can_modify=can_modify,
+        reasons=REPORT_REASONS,
+        reply_quota=quota_state(current_user.id, topic_obj.board_id),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# 发帖 / 回帖
+# --------------------------------------------------------------------------- #
+
+@bp.route("/topic/new", methods=["GET", "POST"])
+@login_required
+def new_topic():
+    boards = Board.query.order_by(Board.sort_order.asc(), Board.id.asc()).all()
+    draft = None
+    draft_id = request.args.get("draft", type=int)
+    if draft_id:
+        draft = Draft.query.filter_by(id=draft_id, user_id=current_user.id).first()
+    selected = request.args.get("board") or (draft and _board_slug(draft.board_id)) or ""
+
+    if request.method == "POST":
+        board_obj = None
+        slug = request.form.get("board", "").strip()
+        if slug:
+            board_obj = Board.query.filter_by(slug=slug).first()
+        if board_obj is None:
+            board_id = request.form.get("board_id", type=int)
+            board_obj = db.session.get(Board, board_id) if board_id else None
+        if board_obj is None:
+            abort(400)
+
+        title = _clean_text(request.form.get("title"), TITLE_MAX)
+        content = (request.form.get("content") or "").strip()
+        error = _valid_post_text(title=title, content=content)
+        if error:
+            flash(error, "error")
+            return render_template(
+                "new_topic.html", boards=boards, selected=slug, title=title,
+                content=content, draft=None,
+                quota=quota_state(current_user.id, board_obj.id),
+            )
+        blocked = block_message(quota_state(current_user.id, board_obj.id), "发帖")
+        if blocked:
+            flash(blocked, "error")
+            return redirect(url_for("forum.new_topic", board=board_obj.slug))
+        if not post_allowed(current_user.id):
+            flash("发帖过于频繁，请 %d 秒后再试" % current_app.config["POST_INTERVAL_SECONDS"], "error")
+            return redirect(url_for("forum.new_topic", board=board_obj.slug))
+
+        topic_obj = Topic(
+            board_id=board_obj.id,
+            author_id=current_user.id,
+            title=title,
+            content=content,
+            created_at=utcnow(),
+            last_reply_at=utcnow(),
+        )
+        db.session.add(topic_obj)
+        db.session.flush()
+        notify_mentions(content, current_user, topic_obj, post=None)
+
+        draft_to_delete = request.form.get("draft_id", type=int)
+        if draft_to_delete:
+            Draft.query.filter_by(id=draft_to_delete, user_id=current_user.id).delete()
+
+        db.session.commit()
+        current_app.logger.info("topic_created id=%s board=%s", topic_obj.id, board_obj.id)
+        return redirect(url_for("forum.topic", tid=topic_obj.id))
+
+    return render_template(
+        "new_topic.html",
+        boards=boards,
+        selected=selected,
+        title=(draft.title if draft else ""),
+        content=(draft.content if draft else ""),
+        draft=draft,
+        quota=quota_state(current_user.id, _board_id_by_slug(selected)),
+    )
+
+
+def _board_slug(board_id):
+    board_obj = db.session.get(Board, board_id) if board_id else None
+    return board_obj.slug if board_obj else ""
+
+
+def _board_id_by_slug(slug):
+    if not slug:
+        return None
+    board_obj = Board.query.filter_by(slug=slug).first()
+    return board_obj.id if board_obj else None
+
+
+@bp.route("/topic/<int:tid>/reply", methods=["POST"])
+@login_required
+def reply(tid):
+    topic_obj = _topic_or_404(tid)
+    if topic_obj.is_deleted:
+        abort(404)
+    content = (request.form.get("content") or "").strip()
+    error = _valid_post_text(content=content)
+    if error:
+        flash(error, "error")
+        return redirect(url_for("forum.topic", tid=tid))
+    blocked = block_message(quota_state(current_user.id, topic_obj.board_id), "回复")
+    if blocked:
+        flash(blocked, "error")
+        return redirect(url_for("forum.topic", tid=tid))
+    if not post_allowed(current_user.id):
+        flash("回复过于频繁，请 %d 秒后再试" % current_app.config["POST_INTERVAL_SECONDS"], "error")
+        return redirect(url_for("forum.topic", tid=tid))
+
+    # 事务内取最大楼层 +1，唯一约束兜底重试一次
+    for attempt in range(2):
+        max_floor = (
+            db.session.query(func.max(Post.floor)).filter_by(topic_id=tid).scalar() or 1
+        )
+        post = Post(
+            topic_id=tid,
+            author_id=current_user.id,
+            floor=max_floor + 1,
+            content=content,
+            created_at=utcnow(),
+        )
+        db.session.add(post)
+        topic_obj.reply_count = (topic_obj.reply_count or 0) + 1
+        topic_obj.last_reply_at = utcnow()
+        try:
+            db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            if attempt == 1:
+                flash("楼层冲突，请重试", "error")
+                return redirect(url_for("forum.topic", tid=tid))
+            continue
+        notify_mentions(content, current_user, topic_obj, post=post)
+        db.session.commit()
+        current_app.logger.info("reply_created topic=%s post=%s floor=%s", tid, post.id, post.floor)
+        return redirect(url_for("forum.topic", tid=tid) + "#floor-%d" % post.floor)
+
+    return redirect(url_for("forum.topic", tid=tid))
+
+
+# --------------------------------------------------------------------------- #
+# 编辑 / 删除
+# --------------------------------------------------------------------------- #
+
+@bp.route("/topic/<int:tid>/edit", methods=["GET", "POST"])
+@login_required
+def edit_topic(tid):
+    topic_obj = _topic_or_404(tid)
+    if not can_modify(topic_obj):
+        abort(403)
+    if request.method == "POST":
+        title = _clean_text(request.form.get("title"), TITLE_MAX)
+        content = (request.form.get("content") or "").strip()
+        error = _valid_post_text(title=title, content=content)
+        if error:
+            flash(error, "error")
+        else:
+            topic_obj.title = title
+            topic_obj.content = content
+            notify_mentions(content, current_user, topic_obj, post=None)
+            db.session.commit()
+            current_app.logger.info("topic_edited id=%s by=%s", tid, current_user.id)
+            flash("主题已更新", "success")
+            return redirect(url_for("forum.topic", tid=tid))
+    return render_template("edit.html", mode="topic", topic=topic_obj, post=None)
+
+
+@bp.route("/post/<int:pid>/edit", methods=["GET", "POST"])
+@login_required
+def edit_post(pid):
+    post = db.session.get(Post, pid)
+    if post is None:
+        abort(404)
+    if not can_modify(post):
+        abort(403)
+    topic_obj = _topic_or_404(post.topic_id)
+    if request.method == "POST":
+        content = (request.form.get("content") or "").strip()
+        error = _valid_post_text(content=content)
+        if error:
+            flash(error, "error")
+        else:
+            post.content = content
+            notify_mentions(content, current_user, topic_obj, post=post)
+            db.session.commit()
+            current_app.logger.info("post_edited id=%s by=%s", pid, current_user.id)
+            flash("回复已更新", "success")
+            return redirect(url_for("forum.topic", tid=post.topic_id) + "#floor-%d" % post.floor)
+    return render_template("edit.html", mode="post", topic=topic_obj, post=post)
+
+
+@bp.route("/topic/<int:tid>/delete", methods=["POST"])
+@login_required
+def delete_topic(tid):
+    topic_obj = _topic_or_404(tid)
+    if not can_modify(topic_obj):
+        abort(403)
+    if not topic_obj.is_deleted:
+        topic_obj.is_deleted = True
+        db.session.commit()
+        current_app.logger.info("topic_soft_deleted id=%s by=%s", tid, current_user.id)
+        flash("主题已删除（保留记录占位）", "success")
+    return redirect(url_for("forum.board", slug=topic_obj.board.slug))
+
+
+@bp.route("/post/<int:pid>/delete", methods=["POST"])
+@login_required
+def delete_post(pid):
+    post = db.session.get(Post, pid)
+    if post is None:
+        abort(404)
+    if not can_modify(post):
+        abort(403)
+    if not post.is_deleted:
+        post.is_deleted = True
+        topic_obj = db.session.get(Topic, post.topic_id)
+        if topic_obj is not None and topic_obj.reply_count:
+            topic_obj.reply_count -= 1
+        db.session.commit()
+        current_app.logger.info("post_soft_deleted id=%s by=%s", pid, current_user.id)
+        flash("回复已删除（保留楼层占位）", "success")
+    return redirect(url_for("forum.topic", tid=post.topic_id) + "#floor-%d" % post.floor)
+
+
+# --------------------------------------------------------------------------- #
+# 收藏 / 草稿
+# --------------------------------------------------------------------------- #
+
+@bp.route("/topic/<int:tid>/favorite", methods=["POST"])
+@login_required
+def favorite(tid):
+    topic_obj = _topic_or_404(tid)
+    if topic_obj.is_deleted:
+        abort(404)
+    row = Favorite.query.filter_by(user_id=current_user.id, topic_id=tid).first()
+    if row is None:
+        db.session.add(Favorite(user_id=current_user.id, topic_id=tid))
+        flash("已加入收藏", "success")
+    else:
+        db.session.delete(row)
+        flash("已取消收藏", "info")
+    db.session.commit()
+    return redirect(url_for("forum.topic", tid=tid))
+
+
+@bp.route("/favorites")
+@login_required
+def favorites():
+    page = page_arg()
+    query = (
+        Topic.query.join(Favorite, Favorite.topic_id == Topic.id)
+        .filter(Favorite.user_id == current_user.id, Topic.is_deleted.is_(False))
+        .order_by(Favorite.created_at.desc())
+    )
+    pager = paginate(query, page, TOPICS_PER_PAGE)
+    return render_template("favorites.html", pager=pager)
+
+
+@bp.route("/drafts")
+@login_required
+def drafts():
+    rows = (
+        Draft.query.filter_by(user_id=current_user.id)
+        .order_by(Draft.updated_at.desc())
+        .all()
+    )
+    return render_template("drafts.html", drafts=rows)
+
+
+@bp.route("/drafts/<int:did>/delete", methods=["POST"])
+@login_required
+def delete_draft(did):
+    row = Draft.query.filter_by(id=did, user_id=current_user.id).first()
+    if row is None:
+        abort(404)
+    db.session.delete(row)
+    db.session.commit()
+    flash("草稿已删除", "success")
+    return redirect(url_for("forum.drafts"))
+
+
+@bp.route("/notifications")
+@login_required
+def notifications():
+    rows = (
+        Notification.query.filter_by(user_id=current_user.id)
+        .order_by(Notification.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return render_template("notifications.html", notifications=rows)
+
+
+# --------------------------------------------------------------------------- #
+# 搜索（应用内解密扫描）
+# --------------------------------------------------------------------------- #
+
+@bp.route("/search")
+@login_required
+def search():
+    keyword = (request.args.get("q") or "").strip()
+    results = []
+    total_scanned = 0
+    if keyword:
+        needle = keyword.lower()
+        topic_hits = {}
+        for topic_obj in (
+            Topic.query.filter_by(is_deleted=False)
+            .order_by(Topic.created_at.desc())
+            .limit(5000)
+            .all()
+        ):
+            total_scanned += 1
+            if needle in (topic_obj.title or "").lower() or needle in (topic_obj.content or "").lower():
+                topic_hits[topic_obj.id] = "主题"
+        if len(topic_hits) < 100:
+            for post in (
+                Post.query.filter_by(is_deleted=False)
+                .order_by(Post.created_at.desc())
+                .limit(5000)
+                .all()
+            ):
+                total_scanned += 1
+                if post.topic_id not in topic_hits and needle in (post.content or "").lower():
+                    topic_hits[post.topic_id] = "回复"
+        if topic_hits:
+            rows = (
+                Topic.query.filter(Topic.id.in_(list(topic_hits)[:100]), Topic.is_deleted.is_(False))
+                .order_by(Topic.last_reply_at.desc())
+                .all()
+            )
+            results = [(row, topic_hits[row.id]) for row in rows]
+    return render_template(
+        "search.html", q=keyword, results=results, total_scanned=total_scanned
+    )
+
+
+# --------------------------------------------------------------------------- #
+# 个人主页
+# --------------------------------------------------------------------------- #
+
+@bp.route("/user/<int:uid>")
+@login_required
+def user_profile(uid):
+    user = db.session.get(User, uid)
+    if user is None:
+        abort(404)
+    topics = (
+        Topic.query.filter_by(author_id=uid, is_deleted=False)
+        .order_by(Topic.created_at.desc())
+        .limit(10)
+        .all()
+    )
+    posts = (
+        Post.query.filter_by(author_id=uid, is_deleted=False)
+        .order_by(Post.created_at.desc())
+        .limit(10)
+        .all()
+    )
+    return render_template("user.html", user=user, topics=topics, posts=posts)
+
+
+# --------------------------------------------------------------------------- #
+# 代码卡片沙箱
+# --------------------------------------------------------------------------- #
+
+SANDBOX_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; img-src data: blob:; "
+    "font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+)
+
+
+@bp.route("/sandbox/<int:cid>")
+@login_required
+def sandbox(cid):
+    card = db.session.get(CodeCard, cid)
+    if card is None or card.is_disabled:
+        abort(404)
+    doc = (
+        "<!doctype html><html><head><meta charset=\"utf-8\">"
+        '<meta http-equiv="Content-Security-Policy" content="%s">'
+        "<style>%s</style></head>"
+        "<body>%s<script>%s</script></body></html>"
+        % (SANDBOX_CSP, card.css or "", card.html or "", card.js or "")
+    )
+    resp = make_response(doc)
+    resp.headers["Content-Security-Policy"] = SANDBOX_CSP
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# --------------------------------------------------------------------------- #
+# 举报（v7）
+# --------------------------------------------------------------------------- #
+
+@bp.route("/report", methods=["POST"])
+@login_required
+def report():
+    start_of_day = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_count = Report.query.filter(
+        Report.reporter_id == current_user.id, Report.created_at >= start_of_day
+    ).count()
+    if today_count >= current_app.config["REPORT_DAILY_LIMIT"]:
+        abort(429)
+
+    target_type = request.form.get("target_type")
+    reason = request.form.get("reason")
+    if target_type not in ("topic", "post") or reason not in REPORT_REASONS:
+        abort(400)
+    target_id = request.form.get("target_id", type=int)
+    if not target_id:
+        abort(400)
+
+    target = db.session.get(Topic if target_type == "topic" else Post, target_id)
+    if target is None or target.is_deleted:
+        abort(400)
+
+    target_topic_id = target.id if target_type == "topic" else target.topic_id
+
+    duplicate = Report.query.filter_by(
+        reporter_id=current_user.id,
+        target_type=target_type,
+        target_id=target_id,
+        status="pending",
+    ).first()
+    if duplicate:
+        flash("你已举报过该内容，管理员正在处理", "info")
+        return redirect(url_for("forum.topic", tid=target_topic_id))
+
+    detail = (request.form.get("detail") or "").strip()[:500] or None
+    row = Report(
+        reporter_id=current_user.id,
+        target_type=target_type,
+        target_id=target_id,
+        reason=reason,
+        detail=detail,
+        created_at=utcnow(),
+    )
+    db.session.add(row)
+    db.session.flush()
+
+    # 通知所有在职管理员与站主（举报人自己是管理岗时不通知自己）
+    admins = User.query.filter(
+        User.role.in_(("admin", "owner")), User.is_active.is_(True)
+    ).all()
+    for admin in admins:
+        if admin.id != current_user.id:
+            db.session.add(
+                Notification(
+                    user_id=admin.id,
+                    actor_id=current_user.id,
+                    kind="report",
+                    report_id=row.id,
+                )
+            )
+    db.session.commit()
+    current_app.logger.info(
+        "report_new id=%s reporter=%s target=%s:%s",
+        row.id, current_user.id, target_type, target_id,
+    )
+    flash("举报已提交，管理员会尽快处理", "success")
+    return redirect(url_for("forum.topic", tid=target_topic_id))

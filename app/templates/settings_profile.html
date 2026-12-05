@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, title_badge with context %}
+{% block title %}个人设置 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<h1>个人设置</h1>
+
+<div class="card">
+  <div class="spread">
+    <div>
+      <h2>账号与名称</h2>
+      <p class="small muted">
+        用户名 <code class="mono">@{{ current_user.username }}</code>
+        · 昵称 {{ current_user.nickname or '（未设置）' }}
+        · 改名额度：
+        {% if state.remaining > 0 %}还剩 {{ state.remaining }}/{{ state.limit }} 次{% else %}已用完，{{ state.next_available|fmt_time }} 后可再改{% endif %}
+      </p>
+    </div>
+    <a class="btn btn-ghost btn-tiny" href="{{ url_for('auth.change_name') }}">修改用户名 / 昵称</a>
+  </div>
+</div>
+
+<form method="post" class="card" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <h2>头像</h2>
+  <div class="upload-holder row" style="align-items:flex-start;margin-bottom:18px">
+    {{ avatar(current_user, 64) }}
+    <div style="flex:1;min-width:220px">
+      <input type="hidden" name="avatar_att_id" value="">
+      <input type="file" accept="image/jpeg,image/png,image/webp" data-upload-purpose="avatar">
+      <p class="hint">≤ 2MB；JPEG/PNG/WebP，自动居中裁剪为 256×256。上传后点“保存设置”生效。</p>
+      {% if current_user.avatar_att_id %}
+        <label class="check"><input type="checkbox" name="clear_avatar" value="1"> 恢复默认头像</label>
+      {% endif %}
+    </div>
+  </div>
+
+  <h2>头衔与颜色</h2>
+  {% if current_user.can_have_title %}
+    <div class="form-grid">
+      <div class="form-row">
+        <label for="title">头衔（≤20 字，纯文本）</label>
+        <input id="title" name="title" maxlength="20" value="{{ current_user.title or '' }}">
+      </div>
+      <div class="form-row">
+        <label for="title_color">头衔颜色</label>
+        <input id="title_color" name="title_color" maxlength="7" placeholder="#RRGGBB"
+               value="{{ current_user.title_color or '' }}">
+        <p class="hint">留空表示不使用颜色；蓝色系仅管理员/站主可用。</p>
+      </div>
+    </div>
+    {% if current_user.title_color %}
+      <label class="check"><input type="checkbox" name="clear_title_color" value="1"> 清除头衔颜色</label>
+    {% endif %}
+    <p class="small muted">当前效果：<span class="title-badge" style="color:{{ current_user.title_color or '#8a8f98' }}">{{ current_user.title or '（未设置头衔）' }}</span></p>
+  {% else %}
+    <p class="hint">头衔仅贡献者、管理员、站主可设置。</p>
+  {% endif %}
+
+  <h2 style="margin-top:20px">个人主页背景图</h2>
+  <div class="upload-holder row" style="align-items:flex-start;margin-bottom:10px">
+    <div style="flex:1;min-width:220px">
+      <input type="hidden" name="profile_bg_att_id" value="">
+      <input type="file" accept="image/jpeg,image/png,image/webp" data-upload-purpose="profile_bg">
+      <p class="hint">≤ 5MB；展示在你个人主页的头部，访问者可见。</p>
+      {% if current_user.profile_bg_att_id %}
+        <label class="check"><input type="checkbox" name="clear_profile_bg" value="1"> 移除主页背景图</label>
+      {% endif %}
+    </div>
+  </div>
+
+  <h2>全站个人背景</h2>
+  {% if current_user.can_customize_bg %}
+    <p class="hint">作用于你自己看到的所有页面，只有你自己可见；背景图优先于色值。</p>
+    <div class="upload-holder row" style="align-items:flex-start;margin-bottom:10px">
+      <div style="flex:1;min-width:220px">
+        <input type="hidden" name="site_bg_att_id" value="">
+        <input type="file" accept="image/jpeg,image/png,image/webp" data-upload-purpose="site_bg">
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="form-row">
+        <label for="site_bg_color">背景色</label>
+        <input id="site_bg_color" name="site_bg_color" maxlength="7" placeholder="#RRGGBB"
+               value="{{ current_user.site_bg_color or '' }}">
+      </div>
+      <div class="form-row" style="align-self:end">
+        <label class="check"><input type="checkbox" name="clear_site_bg" value="1"> 清除全站背景</label>
+      </div>
+    </div>
+  {% else %}
+    <p class="hint">全站个人背景仅贡献者、管理员、站主可设置。</p>
+  {% endif %}
+
+  <div class="form-actions" style="margin-top:18px">
+    <button class="btn" type="submit">保存设置</button>
+    <a class="btn btn-ghost" href="{{ url_for('forum.user_profile', uid=current_user.id) }}">查看我的主页</a>
+  </div>
+</form>
+
+<div class="card">
+  <h2>两步验证</h2>
+  {% if current_user.needs_totp %}
+    <p class="small">
+      状态：
+      {% if current_user.totp_secret %}<span class="badge">已绑定</span>管理员/站主每次登录都需要动态码。{% else %}<span class="badge badge-danger">未绑定</span>管理岗必须绑定后才能使用管理功能。{% endif %}
+    </p>
+    <a class="btn btn-ghost" href="{{ url_for('auth.setup_2fa') }}">{{ '重新绑定（生成新恢复码）' if current_user.totp_secret else '立即绑定' }}</a>
+  {% else %}
+    <p class="small muted">会员与贡献者不强制两步验证。</p>
+  {% endif %}
+</div>
+{% endblock %}
