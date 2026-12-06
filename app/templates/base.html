@@ -48,7 +48,7 @@
         {% if current_user.avatar_att_id %}
           <img class="avatar" width="26" height="26" src="{{ url_for('attachment.serve', aid=current_user.avatar_att_id) }}" alt="头像">
         {% else %}
-          <img class="avatar" width="26" height="26" src="{{ url_for('static', filename='mascot-' ~ (mood_avatar if mood_avatar and mood_avatar != 'default' else 'happy') ~ '.webp') }}" alt="头像">
+          <img class="avatar" width="26" height="26" src="{{ url_for('static', filename='default-avatar.svg') }}" alt="头像">
         {% endif %}
         <span class="me-name" title="@{{ current_user.username }}">{{ current_user.display_name }}</span>
         {% if current_user.is_official %}<span class="badge">官方</span>{% endif %}
@@ -79,6 +79,17 @@
 <main class="container">
   {% block content %}{% endblock %}
 </main>
+
+{% if current_user.is_authenticated %}
+<div class="page-mascot" aria-hidden="true">
+  {% if mood_avatar == 'default' %}
+    <img src="{{ url_for('static', filename='default-avatar.svg') }}" alt="">
+  {% else %}
+    <img src="{{ url_for('static', filename='mascot-' ~ mood_avatar ~ '.webp') }}"
+         alt="豆浆{{ '开心' if mood_avatar == 'happy' else ('疑惑' if mood_avatar == 'puzzled' else '难过') }}">
+  {% endif %}
+</div>
+{% endif %}
 
 <footer class="footer">
   <span><a href="{{ url_for('forum.about') }}">使用指南</a></span>

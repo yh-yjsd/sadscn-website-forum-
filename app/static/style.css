@@ -791,3 +791,25 @@ details[open] > summary { color: var(--accent); }
 .badge { white-space: nowrap; }
 .stack { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .stack > * { white-space: nowrap; }
+
+/* ---------- 页面表情吉祥物 ---------- */
+.page-mascot {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  width: 96px;
+  height: 96px;
+  z-index: 30;
+  pointer-events: none;
+  opacity: .92;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .16));
+  animation: mascot-in .45s ease-out both;
+}
+.page-mascot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+@keyframes mascot-in {
+  from { opacity: 0; transform: translateY(10px) scale(.94); }
+  to { opacity: .92; transform: none; }
+}
+@media (max-width: 720px) {
+  .page-mascot { width: 64px; height: 64px; right: 10px; bottom: 10px; opacity: .85; }
+}
