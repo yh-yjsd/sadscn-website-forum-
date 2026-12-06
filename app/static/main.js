@@ -745,3 +745,46 @@
     });
   }
 })();
+
+  /* ---------- 标签页图标随活跃度切换 ---------- */
+  (function () {
+    var icon = document.getElementById("site-favicon");
+    if (!icon) return;
+    var mood = icon.getAttribute("data-mood");
+    if (mood === "default") return; // 用户资料等页面固定默认图标
+    var base = icon.getAttribute("data-base");
+    var timer = null;
+
+    function setMood(name) {
+      var next = base + name + ".png";
+      if (icon.getAttribute("href") === next) return;
+      icon.setAttribute("href", next);
+    }
+    function schedule() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      setMood("happy");
+      timer = setTimeout(function () { setMood("puzzled"); }, 60000);
+      setTimeout(function () { /* 保留链式：puzzled 3 分钟后 sad */ }, 0);
+      if (timer) {
+        var sadTimer = setTimeout(function () { setMood("sad"); }, 180000);
+        timer = { clear: function () { clearTimeout(sadTimer); } };
+      }
+    }
+    function reset() { if (timer) clearTimeout(timer); setMood("happy"); setupTimers(); }
+    function setupTimers() {
+      window.setTimeout(function () { setMood("puzzled"); }, 60000);
+      window.setTimeout(function () { setMood("sad"); }, 180000);
+    }
+    ["pointerdown", "keydown", "scroll", "touchstart"].forEach(function (evt) {
+      window.addEventListener(evt, function () {
+        clearTimeout(window.__favPuzzled);
+        clearTimeout(window.__favSad);
+        setMood("happy");
+        window.__favPuzzled = setTimeout(function () { setMood("puzzled"); }, 60000);
+        window.__favSad = setTimeout(function () { setMood("sad"); }, 180000);
+      }, { passive: true });
+    });
+    setMood(mood);
+    window.__favPuzzled = setTimeout(function () { setMood("puzzled"); }, 60000);
+    window.__favSad = setTimeout(function () { setMood("sad"); }, 180000);
+  })();

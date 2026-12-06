@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <link rel="icon" href="{{ url_for('static', filename='default-avatar.svg') }}">
+  <link rel="icon" id="site-favicon"
+        data-mood="{{ mood_avatar }}"
+        data-base="{{ url_for('static', filename='favicon-') }}"
+        href="{{ url_for('static', filename='default-avatar.svg') if mood_avatar == 'default' else url_for('static', filename='favicon-' ~ mood_avatar ~ '.png') }}">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <script>
     /* 三态主题：auto（跟随系统，无 data-theme）/ light / dark。
@@ -79,17 +82,6 @@
 <main class="container">
   {% block content %}{% endblock %}
 </main>
-
-{% if current_user.is_authenticated %}
-<div class="page-mascot" aria-hidden="true">
-  {% if mood_avatar == 'default' %}
-    <img src="{{ url_for('static', filename='default-avatar.svg') }}" alt="">
-  {% else %}
-    <img src="{{ url_for('static', filename='mascot-' ~ mood_avatar ~ '.webp') }}"
-         alt="豆浆{{ '开心' if mood_avatar == 'happy' else ('疑惑' if mood_avatar == 'puzzled' else '难过') }}">
-  {% endif %}
-</div>
-{% endif %}
 
 <footer class="footer">
   <span><a href="{{ url_for('forum.about') }}">使用指南</a></span>
