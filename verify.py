@@ -502,8 +502,8 @@ def main():
     served = alice.get("/attachment/%s" % att_id, headers={"Referer": "http://localhost/topic/1"})
     check("附件鉴权输出内容正确", served.status_code == 200 and served.data == png)
     check(
-        "无 Referer 时仍可加载（避免隐私插件误伤）",
-        alice.get("/attachment/%s" % att_id).status_code == 200,
+        "无 Referer 直接访问附件 → 404",
+        alice.get("/attachment/%s" % att_id).status_code == 404,
     )
     check(
         "外站引用附件 → 404",

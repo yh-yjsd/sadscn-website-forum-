@@ -34,6 +34,7 @@ REPORT_STATUS_LABELS = {"pending": "待处理", "resolved": "已处理", "dismis
 # 帖子协议：None/空 = 跟随站点默认（页脚声明）
 LICENSE_OPTIONS = {
     "default": "跟随站点默认（CC BY-NC-SA 4.0）",
+    "cc0": "CC0 1.0（公共领域贡献）",
     "cc-by": "CC BY 4.0",
     "cc-by-sa": "CC BY-SA 4.0",
     "cc-by-nc-sa": "CC BY-NC-SA 4.0",
@@ -41,6 +42,7 @@ LICENSE_OPTIONS = {
     "arr": "保留所有权利（转载请先联系作者）",
 }
 LICENSE_LINKS = {
+    "cc0": "https://creativecommons.org/publicdomain/zero/1.0/deed.zh-hans",
     "cc-by": "https://creativecommons.org/licenses/by/4.0/deed.zh-hans",
     "cc-by-sa": "https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans",
     "cc-by-nc-sa": "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans",
