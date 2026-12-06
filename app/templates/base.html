@@ -73,9 +73,13 @@
 </main>
 
 <footer class="footer">
-  <span>{{ SITE_NAME }}</span>
-  <a class="small" href="{{ url_for('forum.about') }}">使用指南</a>
-  <span>私密论坛 · 全站登录可见</span>
+  <span><a href="{{ url_for('forum.about') }}">使用指南</a></span>
+  <span>
+    若无特别声明，本页面采用
+    <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans"
+       target="_blank" rel="license noopener">CC BY-NC-ND 4.0</a> 协议共享
+  </span>
+  <span>{{ SITE_NAME }} 保留所有权利</span>
 </footer>
 
 <div class="crop-modal" id="crop-modal" hidden>

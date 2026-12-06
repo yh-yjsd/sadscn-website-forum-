@@ -628,3 +628,53 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
   table.data td .inline-form { display: block; margin: 0; }
   table.data td .inline-form .btn { width: 100%; }
 }
+
+/* ---------- 统计格：竖屏两行，横屏/宽屏一行 ---------- */
+@media (max-width: 900px) {
+  .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (orientation: portrait) and (max-width: 1200px) {
+  .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ---------- 交互动画 ---------- */
+.btn {
+  transition: background .16s ease, border-color .16s ease, color .16s ease,
+              transform .12s ease, box-shadow .16s ease;
+}
+.btn:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, .07); }
+.btn:active { transform: translateY(1px) scale(.985); }
+.card, .stat, .topic-row, .post { transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
+a.card:hover, .topic-row:hover { box-shadow: 0 3px 14px rgba(0, 0, 0, .07); }
+a.card:active { transform: translateY(1px); }
+.nav a, .mainnav a, .userbox a { transition: color .15s ease, background .15s ease; }
+.flash { animation: flash-in .26s ease-out both; }
+@keyframes flash-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.crop-modal:not([hidden]) { animation: fade-in .18s ease-out both; }
+.crop-modal:not([hidden]) .crop-panel { animation: pop-in .2s ease-out both; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(.96) translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+dialog[open] { animation: pop-in .2s ease-out both; }
+.like-btn { transition: transform .12s ease, color .15s ease, border-color .15s ease, background .15s ease; }
+.like-btn:active { transform: scale(.94); }
+.like-btn.liked { animation: like-pop .28s ease-out; }
+@keyframes like-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+.post { animation: post-in .22s ease-out both; }
+@keyframes post-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+input:focus, select:focus, textarea:focus { transition: border-color .15s ease, box-shadow .15s ease; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
