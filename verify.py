@@ -257,14 +257,14 @@ def main():
     check("管理员重新登录成功", carol.get("/").status_code == 200)
 
     # ---------- 权限矩阵 ----------
-    check("会员访问 /admin → 403", alice.get("/admin").status_code == 403)
-    check("会员访问 /admin/reports → 403", alice.get("/admin/reports").status_code == 403)
-    check("贡献者访问 /admin → 403", bob.get("/admin").status_code == 403)
+    check("会员访问 /admin → 404", alice.get("/admin").status_code == 404)
+    check("会员访问 /admin/reports → 404", alice.get("/admin/reports").status_code == 404)
+    check("贡献者访问 /admin → 404", bob.get("/admin").status_code == 404)
     check("管理员访问 /admin → 200", carol.get("/admin").status_code == 200)
-    check("管理员访问 /admin/users → 403", carol.get("/admin/users").status_code == 403)
+    check("管理员访问 /admin/users → 404", carol.get("/admin/users").status_code == 404)
     check(
-        "管理员开号 → 403",
-        carol.post("/admin/users/new", {"username": "x1", "role": "member"}).status_code == 403,
+        "管理员开号 → 404",
+        carol.post("/admin/users/new", {"username": "x1", "role": "member"}).status_code == 404,
     )
 
     with app.app_context():
@@ -808,7 +808,7 @@ def main():
         owner_id = User.find_by_username("owner").id
         tech_board_id = Board.query.filter_by(slug="tech").first().id
 
-    check("会员访问发帖限额列表 → 403", erin.get("/admin/limits").status_code == 403)
+    check("会员访问发帖限额列表 → 404", erin.get("/admin/limits").status_code == 404)
     check("管理员可访问发帖限额列表", carol.get("/admin/limits").status_code == 200)
     check("发帖限额设置页渲染", carol.get("/admin/limits/%s" % erin_id).status_code == 200)
 

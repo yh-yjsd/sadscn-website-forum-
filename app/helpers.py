@@ -182,7 +182,7 @@ def admin_required(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
         if not current_user.is_authenticated or not current_user.is_admin:
-            abort(403)
+            abort(404)
         return func(*args, **kwargs)
 
     return wrapper
@@ -192,7 +192,7 @@ def owner_required(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
         if not current_user.is_authenticated or not current_user.is_owner:
-            abort(403)
+            abort(404)
         return func(*args, **kwargs)
 
     return wrapper
