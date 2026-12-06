@@ -29,7 +29,7 @@
 <main class="wrap">
 <article>
   <h1>常见问题</h1>
-  <p class="subtitle">用户侧 13 问 + 开发者 / 运维侧 10 问 + 排错速查表。完整流程见 <a href="./guide.html">用户使用指南</a>，部署细节见 <a href="./deployment.html">部署与运维</a>。</p>
+  <p class="subtitle">用户侧 15 问 + 开发者 / 运维侧 10 问 + 排错速查表。完整流程见 <a href="./guide.html">用户使用指南</a>，部署细节见 <a href="./deployment.html">部署与运维</a>。</p>
   <p>本页问题按两类读者拆开：前半部分用普通会员能懂的话回答；后半部分面向部署者与二次开发者，涉及环境变量、密钥、数据库和验收脚本。最后一张速查表按「现象 / 可能原因 / 处理」列出最常见的故障。</p>
   <p>答案以仓库当前代码为准（Python 3.11+、Flask 3、SQLite）；如果你的站点经过二次开发，请以代码与 <a href="./reference.html">参考手册</a> 为准。</p>
 
@@ -85,6 +85,12 @@
   <h3>Q13：代码卡片为什么重复出现或不显示？</h3>
   <p>正文里用 <code>[[card:编号]]</code> 内嵌的卡片不会再在主题底部重复展示，这是正常的去重；每帖最多 7 个标记，超过 7 个保存会直接报错，不会自动截断。如果内嵌位置显示「[代码卡片不可用]」，说明卡片已被管理员下架或编号不存在；如果只是空白，多半是卡片内 JS 报错或被沙箱 CSP 拦住了网络请求，可以打开浏览器控制台看具体错误。</p>
 
+  <h3>Q14：为什么看不到某个版块或某个帖子？</h3>
+  <p>两条独立规则叠加，取最严格：<strong>版块访问级别</strong>和<strong>帖子可见性</strong>。版块可以设最低角色（member / contributor / admin / owner），角色不够时该版块根本不出现在首页、版块列表和发帖下拉里，直接访问会 404，而且管理岗也不能绕过版块门槛。帖子可见性分公开 / 私密 / 指定可见 / 对部分人隐藏：私密只有作者和站主 / 管理员能看；你不在「指定可见」名单、或在「不给谁看」名单里，就会 404，也不会出现在首页、搜索、收藏和个人主页里。回复继承主题可见性，看不到主题也看不到回复。看到徽标但不知道名单很正常——只有作者和管理岗能看到具体名单。需要权限请联系站主 / 管理员调整。详见<a href="./guide.html#visibility">指南的版块与帖子可见性</a>。</p>
+
+  <h3>Q15：图片为什么不能另存为 / 复制图片地址打不开？</h3>
+  <p>附件启用了<strong>防盗链</strong>：图片链接只在站内页面加载时有效，直接打开、从外站引用或没有来源页（Referer）的请求都会返回 404，所以把图片地址复制到浏览器新标签或别的网站会打不开，这不是坏了。但图片已经显示在页面里时，浏览器的「保存图片 / 另存为」属于本地操作，服务端无法禁止；防盗链防的是外链盗用与直链分享，不承诺禁止个人保存。</p>
+
   <h2 id="dev-faq">二、开发者 / 运维常见问题</h2>
   <p>以下假设你已经在服务器上部署过本站，能编辑 <code>.env</code> 与 systemd unit，并备份过数据库和上传目录；示例命令里的路径请按实际项目目录替换。</p>
 
@@ -126,7 +132,9 @@
       <tr><td>登录成功后又一直跳回登录页</td><td>HTTPS 下 Secure Cookie 与访问协议不一致；反向代理未设 <code>TRUST_PROXY=1</code>；<code>SITE_URL</code> 与真实域名不符；换域名后旧 Cookie 失效</td><td>统一用 https 访问，<code>SITE_URL</code> 与 <code>server_name</code> 保持一致并设 <code>TRUST_PROXY=1</code>；本地 http 调试可临时 <code>SESSION_COOKIE_SECURE=0</code></td></tr>
       <tr><td>上传图片或发长帖返回 413</td><td>Nginx <code>client_max_body_size</code> 默认 1m 太小；图片超过 5MB</td><td>把 Nginx 调到 <code>21m</code> 并重载；压缩图片到 5MB 以内，检查文件头与扩展名一致</td></tr>
       <tr><td>操作被拒绝，日志有 429 / 限速</td><td>登录失败 5 次、发帖间隔 15 秒、举报每天 10 次；或代理层 <code>limit_req</code> 触发</td><td>等待对应时间窗结束；确认是应用内存限速还是 Nginx；多进程部署要把内存限速换成 Nginx / Redis 级别</td></tr>
-      <tr><td>附件链接 404 或打不开</td><td>未登录、不是作者 / 管理岗；<code>FORUM_UPLOADS</code> 指向的目录里没有对应文件；恢复备份时漏了 <code>uploads/</code></td><td>用有权账号登录；核对 <code>FORUM_UPLOADS</code> 路径与附件元数据；从备份恢复 <code>uploads/</code>（文件是加密落盘的，密钥也要一致）</td></tr>
+      <tr><td>附件链接 404 或打不开</td><td>从新标签直接打开、外站引用或没有 Referer（防盗链，一律 404）；未登录、不是作者 / 管理岗；<code>FORUM_UPLOADS</code> 指向的目录里没有对应文件；恢复备份时漏了 <code>uploads/</code></td><td>从站内页面正常浏览，分享时发帖子链接而不是图片直链；用有权账号登录；核对 <code>FORUM_UPLOADS</code> 路径与附件元数据；从备份恢复 <code>uploads/</code>（文件是加密落盘的，密钥也要一致）</td></tr>
+      <tr><td>首页 / 版块列表里少了某些版块或主题</td><td>版块设了最低访问角色而你的角色不够；主题可见性是私密 / 指定可见 / 对部分人隐藏，你不符合条件</td><td>这是访问控制生效，不是数据丢失；联系站主或管理员调整角色或可见性。详见<a href="./guide.html#visibility">版块与帖子可见性</a></td></tr>
+      <tr><td>访问 <code>/admin</code> 或后台菜单地址返回 404</td><td>非管理岗（admin / owner）访问后台；后台鉴权统一返回 404，不暴露路由是否存在</td><td>确认账号角色；需要后台权限请找站主提升。管理员访问账号管理（<code>/admin/users</code>）同样是 404，只有站主可用</td></tr>
       <tr><td>代码卡片一片空白</td><td>卡片内 JS 报错；或尝试发网络请求 / 读 Cookie / 跳转，被 CSP 拦下（<code>connect-src 'none'</code>、无 <code>allow-same-origin</code>）</td><td>打开浏览器控制台看具体报错；去掉网络请求与外部资源，只保留内联 HTML/CSS/JS</td></tr>
       <tr><td>GitHub Pages 上访问新页面 404</td><td>页面没提交到 <code>docs/</code>；文件名大小写或中文路径与链接不一致；Pages 还没构建完成</td><td>确认文件在仓库 <code>docs/</code> 目录并已推送，等待 Pages 构建；站内一律用相对链接，中文文件名保持原样（如 <code>./使用指南.md</code>）</td></tr>
       <tr><td>2FA 动态码始终错误</td><td>手机时间未自动同步；迁移或重置后验证器里的旧密钥已失效</td><td>开启手机自动校时；用恢复码登录后重新绑定；恢复码也用完则请管理员 / 站主执行 <code>reset_2fa.py</code></td></tr>

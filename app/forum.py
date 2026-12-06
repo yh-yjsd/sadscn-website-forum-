@@ -713,6 +713,9 @@ def _load_guide():
 
 @bp.route("/about")
 def about():
+    if not current_user.is_authenticated:
+        # 未登录：跳到公开文档站
+        return redirect(current_app.config["DOCS_URL"], code=302)
     text, updated = _load_guide()
     if text is None:
         abort(404)

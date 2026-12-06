@@ -79,7 +79,7 @@
     <a class="card" href="./guide.html">
       <div class="kicker">User guide</div>
       <h3>用户使用指南</h3>
-      <p>面向普通会员：怎么拿到账号与注册说明页、登录、发帖、图片裁剪（含旋转 90°）与对齐、Markdown、内嵌代码卡片、@提及、改名额度、发帖限额、举报与隐私。</p>
+      <p>面向普通会员：怎么拿到账号与注册说明页、登录、版块访问级别与帖子可见性、发帖、图片裁剪（含旋转 90°）与对齐、Markdown、内嵌代码卡片、@提及、改名额度、发帖限额、举报与隐私。</p>
     </a>
     <a class="card" href="./faq.html">
       <div class="kicker">FAQ</div>
@@ -94,7 +94,7 @@
     <li><strong>内容加密</strong>：标题、正文、草稿、代码卡片、举报说明等敏感字段以 AES-256-GCM 加密存储，密钥只在环境变量里；</li>
     <li><strong>可查但不可逆</strong>：需要对用户名 / 昵称 / 邮箱做精确查找，因此另存 HMAC-SHA256 盲索引，只能回答"是不是同一个人"；</li>
     <li><strong>可运维</strong>：单机单进程、SQLite 单文件、无外部依赖；密钥可在线轮换，轮换失败不会留下半新半旧的数据；</li>
-    <li><strong>可验证</strong>：仓库自带 <code>verify.py</code>（220 项端到端检查）与 <code>verify_ops.py</code>（10 项运维检查）。</li>
+    <li><strong>可验证</strong>：仓库自带 <code>verify.py</code>（303 项端到端检查）与 <code>verify_ops.py</code>（10 项运维检查）。</li>
   </ul>
 
   <h2>技术栈</h2>
@@ -117,6 +117,14 @@
     新增公开的<strong>注册说明页</strong> <code>/register</code>：说明正文由站主在「后台 → 注册页说明」编辑（Markdown，留空用默认），页面邮箱框按账号状态发送激活 / 重置邮件，同一 IP 每小时最多 5 次；登录页底部有入口，已登录访问该页会得到 404。
     裁剪框新增「旋转 90°」（可连点，顺时针）；头像若已在前端裁剪，服务端只等比缩放到 256 内并白底补方，不再二次裁切，未裁剪才居中裁成 256。
     此前一轮的发帖选图裁剪（确认裁剪 / 使用原图 / 取消）、<code>{align=left|center|right}</code> 图片对齐、<code>[[card:N]]</code> 正文内嵌代码卡片（每帖最多 7 个），以及测试账号只读、站点官方号、按版面 / 角色发帖限额都保持不变。
+  </div>
+
+  <div class="note">
+    <strong>近期新增（访问控制与协议）</strong>
+    版块新增<strong>最低访问角色</strong> <code>min_role</code>（member / contributor / admin / owner）：低于门槛的用户在首页、版块页与发帖下拉里都看不到该版块，直接访问返回 404；内置「测试版块」是 admin 门槛，仅管理员及以上可见。
+    主题新增<strong>可见性</strong>（公开 / 私密 / 指定可见 / 对部分人隐藏）：名单各最多 20 人、填用户名或昵称，回复继承主题可见性，判定取最严格（版块门槛优先），首页、搜索、收藏与直链都按此过滤或返回 404。
+    协议新增 <strong>CC0 1.0</strong>（公共领域贡献）选项，站点公告统一按 CC BY 4.0 发布。
+    另外：未登录访问 <code>/about</code> 会 302 跳转到公开文档站，附件链接启用防盗链（站内正常，直链 / 外站 / 无 Referer 均 404），后台越权访问统一返回 404；<code>verify.py</code> 已扩充到 303 项端到端检查。
   </div>
 
   <h2>快速开始</h2>

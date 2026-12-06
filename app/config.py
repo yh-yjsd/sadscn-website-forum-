@@ -73,6 +73,8 @@ class Config:
 
     # --- 站点 ---
     SITE_URL = os.environ.get("SITE_URL", "https://90.example.com").rstrip("/")
+    # 公开技术文档站（未登录看使用指南时跳转过去）
+    DOCS_URL = os.environ.get("DOCS_URL", "https://docs90.sadscn.com").rstrip("/")
     # 本地 http 调试自动关闭 Secure Cookie，HTTPS 部署默认开启
     SESSION_COOKIE_SECURE = _env_bool(
         "SESSION_COOKIE_SECURE", SITE_URL.startswith("https://")

@@ -20,6 +20,7 @@ OPEN_ENDPOINTS = {
     "auth.forgot",
     "auth.reset",
     "auth.register",
+    "forum.about",
     "static",
 }
 

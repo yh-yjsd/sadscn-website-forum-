@@ -35,7 +35,7 @@
   <ol>
     <li><a href="#pipeline">请求流水线与登录墙</a> · <a href="#register">注册说明页与邮件分支</a> · <a href="#factory">应用工厂与蓝图</a> · <a href="#encryption">字段级加密</a></li>
     <li><a href="#bidx">HMAC 盲索引</a> · <a href="#keycheck">启动密钥自检</a> · <a href="#rotation">密钥轮换</a></li>
-    <li><a href="#permissions">权限模型</a> · <a href="#names">名称体系</a> · <a href="#limits">发帖限额</a></li>
+    <li><a href="#permissions">权限模型</a> · <a href="#access">访问控制判定顺序与附件防盗链</a> · <a href="#names">名称体系</a> · <a href="#limits">发帖限额</a></li>
     <li><a href="#render">内容渲染与 XSS</a> · <a href="#sandbox">代码卡片沙箱</a></li>
     <li><a href="#floors">楼层、软删除与通知</a> · <a href="#search">解密搜索的取舍</a> · <a href="#migration">SQLite 轻量迁移</a></li>
   </ol>
@@ -48,7 +48,7 @@
                    ├─ 已封禁：清会话并退出，回登录页
                    ├─ 需改密：只放行改密页
                    └─ 管理岗未绑 TOTP：只放行绑定页</code></pre>
-<p>登录墙写在 <code>app/__init__.py::_register_hooks</code>，是“默认拒绝”的白名单：<code>OPEN_ENDPOINTS</code> 只含 <code>auth.login</code>、<code>auth.login_2fa</code>、<code>auth.activate</code>、<code>auth.forgot</code>、<code>auth.reset</code>、<code>auth.register</code> 与 <code>static</code>；其余端点一律要求 <code>current_user.is_authenticated</code> 且账号 <code>is_active</code>。</p>
+<p>登录墙写在 <code>app/__init__.py::_register_hooks</code>，是“默认拒绝”的白名单：<code>OPEN_ENDPOINTS</code> 只含 <code>auth.login</code>、<code>auth.login_2fa</code>、<code>auth.activate</code>、<code>auth.forgot</code>、<code>auth.reset</code>、<code>auth.register</code>、<code>forum.about</code> 与 <code>static</code>；其余端点一律要求 <code>current_user.is_authenticated</code> 且账号 <code>is_active</code>。其中 <code>/about</code> 虽在白名单内，但视图本身对未登录访客直接 <code>redirect(DOCS_URL, 302)</code> 到公开文档站（默认 <code>https://docs90.sadscn.com</code>），只有已登录用户才渲染使用指南，既不做登录跳转、也不暴露站内页面。</p>
 <ul>
 <li>每个受保护请求都重查 <code>is_active</code>，封禁后既有会话在下一次请求即被 <code>logout_user()</code> + <code>session.clear()</code> 踢出；</li>
 <li>强制改密与强制绑定 2FA 通过 <code>ALWAYS_ALLOWED</code>（<code>auth.logout</code>、<code>static</code>）+ 目标端点本身放行，其余全部重定向到对应页面；</li>
@@ -158,6 +158,36 @@ python rotate_keys.py</code></pre>
 <li>降级为 member 时同时清空头衔与头衔颜色；<code>admin_required</code> 对 <code>/admin/*</code> 逐路由二次校验，不依赖模板菜单是否渲染。</li>
 <li>测试账号（用户名含 <code>test</code>）只读：<code>before_request</code> 拦截除改密 / 绑定 2FA / 退出外的非安全方法，并禁止打开发帖与编辑页；浏览、搜索、附件与个人主页不受影响。</li>
 <li>站点官方号（<code>is_official</code>）角色同贡献者，但发帖与回帖不受限额约束（<code>quota_state()</code> 直接返回 <code>None</code>）；密码随站主同步、2FA 独立且强制绑定；<code>_user_or_404()</code> 对官方号返回 403，站主也无权封禁、降级、重置或设限。</li>
+<li>数据层面的写保护与后台鉴权一致：<code>admin_required</code> / <code>owner_required</code> 对越权访问统一 <code>abort(404)</code>，不返回 403，避免暴露后台路由是否存在；只有「已进入后台、但对站主账号行或官方号执行被禁止的写操作」才返回 403。</li>
+</ul>
+
+<h2 id="access">访问控制判定顺序与附件防盗链</h2>
+<p>“能不能看到”不是一处判断，而是四层依次收窄；任何一层不通过，页面（或列表项）就不出现，直接访问一律 404。实现集中在 <code>app/helpers.py</code> 的 <code>can_access_board()</code> / <code>visible_to_query()</code> 与 <code>app/models.py</code> 的 <code>Topic.is_visible_to()</code>。</p>
+<pre><code>① 登录墙        before_request：未登录跳 /login；/about 例外，未登录 302 → DOCS_URL
+② 版块门槛      can_access_board(board, user)：user.rank &gt;= ROLE_RANK[board.min_role]
+③ 主题可见性    Topic.is_visible_to(user)：public 全可见 / private 仅作者+管理岗 /
+                allow 仅名单内 / deny 仅名单外；作者与管理岗始终可见
+④ 列表过滤      visible_to_query() / visible_topic_ids_select()：首页、版块、搜索、
+                收藏、个人主页统一按前两层过滤，不满足的行不出现、直链 404</code></pre>
+<ul>
+<li><strong>取最严格（版块优先）</strong>：<code>_can_view_topic()</code> 等价于 <code>can_access_board(topic.board, user) and topic.is_visible_to(user)</code>——版块门槛先判且不可被主题名单突破；即使某主题把你列进「指定可见」，只要你的角色低于该版块 <code>min_role</code>，仍然看不到。</li>
+<li><strong>管理岗的边界</strong>：<code>is_admin</code>（admin + owner）只绕过<em>主题可见性</em>——<code>is_visible_to()</code> 对其直接返回 <code>True</code>，列表查询也不追加可见性条件；但<em>版块门槛对管理岗同样生效</em>，admin 进不了 owner 门槛的版块，owner 也同样按 <code>rank</code> 判定。</li>
+<li><strong>过滤面</strong>：首页「最新主题」与统计、版块列表、搜索结果、收藏页、个人主页的近期主题与回复都经过同一套条件（回复用 <code>visible_topic_ids_select()</code> 子查询）。主题详情先查 <code>_can_view_topic()</code>，失败即 404；回帖、编辑、删除、收藏等入口也都先过同一判定，因此「看不到」与「不能操作」不会出现两套口径（举报接口只校验目标存在，但举报入口只出现在能看到的主题页上）。</li>
+<li><strong>回复继承</strong>：<code>posts</code> 表没有独立可见性，回复的可见范围完全跟随所属主题；看不到主题就无法看到、也无法回复它的任何楼层。</li>
+<li><strong>名单规模</strong>：<code>topic_visibility_users</code> 以 <code>(topic_id, user_id)</code> 唯一，<code>kind</code> 区分 allow / deny；表单按「用户名或昵称」解析（<code>User.find_by_login()</code>），每个名单最多 <code>MAX_VISIBILITY_USERS = 20</code> 人，超限或名字解析失败在保存前就报错。</li>
+<li><strong>可见性展示</strong>：主题页徽标读 <code>VISIBILITY_OPTIONS</code>；名单本身只对作者与管理岗渲染，普通用户只看到「私密 / 对部分人隐藏」这类状态，不泄露名单内容。</li>
+</ul>
+<h3>附件防盗链</h3>
+<p>上传文件加密落盘，<code>UPLOAD_DIR</code> 不做静态映射，唯一出口是 <code>/attachment/&lt;aid&gt;</code>（<code>app/attachment.py</code>）：先过登录墙与元数据查询，再做 Referer 校验，最后解密输出。</p>
+<pre><code>referer = request.headers.get("Referer", "")
+ref_host = urlparse(referer).netloc if referer else ""
+if not ref_host or ref_host != request.host:
+    abort(404)          # 无 Referer / 直链打开 / 外站引用，一律 404</code></pre>
+<ul>
+<li><strong>站内正常</strong>：主题、头像、背景图都在站内页面里发起请求，Referer 主机名与 <code>request.host</code> 一致，正常返回；响应带 <code>X-Content-Type-Options: nosniff</code>、<code>Cache-Control: private, max-age=600</code>，<code>kind=file</code> 走下载、其余内联。</li>
+<li><strong>直链 / 外站 / 无 Referer 一律 404</strong>：不是 403，避免向外部确认「这个 id 是否存在」；<code>abort(404)</code> 发生在读取磁盘和解密之前。</li>
+<li><strong>另存无法禁止</strong>：防盗链只约束「谁能在什么来源页里加载」，浏览器一旦把图片渲染出来，「另存为 / 保存图片」就是本地行为，服务端无法拦截；这是有意的取舍——防盗链防外链盗用与直链分享，不承诺 DRM。</li>
+<li>附件本体用 <code>DATA_ENC_KEY</code> 整体加密，文件名随机；删除或恢复备份时元数据与 <code>uploads/</code> 必须一致，否则返回 404。</li>
 </ul>
 
 <h2 id="names">名称体系</h2>

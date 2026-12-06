@@ -5,11 +5,13 @@
 ![SQLite](https://img.shields.io/badge/db-SQLite-003B57)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-一个**私密、全站登录可见**的小型论坛，用 Flask + SQLite 从零实现，服务端渲染，没有前端构建步骤。
+一个**私密、全站登录可见**的小型论坛，用 Flask + SQLite 从零实现，服务端渲染，没有前端构建步骤。未登录只能看到登录 / 激活 / 找回、注册说明页等公开入口；`/about` 未登录会跳到公开文档站。
 
 它的重点不是功能多，而是**在小机器上把安全边界做扎实**：所有用户内容以 AES-256-GCM 密文落盘，密文列之外只保留不可逆的 HMAC 盲索引；密钥缺失或与数据库不匹配时拒绝启动；管理岗强制两步验证。
 
-- 完整使用说明（面向普通用户）：[`docs/使用指南.md`](docs/使用指南.md)，站内也渲染为「指南」页面（`/about`）
+在登录墙之内还有两级内容边界：**版块最低角色**（低于门槛看不到版块）与**主题级可见性**（公开 / 私密 / 指定可见 / 对部分人隐藏），不满足时列表不可见、直连一律 404，不暴露内容是否存在。
+
+- 完整使用说明（面向普通用户）：[`docs/使用指南.md`](docs/使用指南.md)，登录后站内也渲染为「指南」页面（`/about`）；未登录访问 `/about` 会 302 到公开文档站
 - 技术文档站：<https://docs90.sadscn.com>（源码在 `docs/`，GitHub Pages 托管，含架构 / 部署 / 参考 / 安全 / FAQ）
 - 设计依据：仓库根目录的 `小型论坛设计与实现方案.md`（v7）
 
@@ -39,9 +41,9 @@
 
 | 领域 | 能力 |
 |------|------|
-| 账号 | 邀请制（站主/管理员开号）；公开的**注册说明页** `/register`（说明由站主在后台编辑，可按邮箱状态发激活 / 重置邮件）；邮件激活或临时密码；首登强制改密；四级角色 `owner / admin / contributor / member`；只读测试账号与站点官方号 |
-| 安全 | 字段级 AES-256-GCM 加密、HMAC 盲索引、启动密钥自检、TOTP 两步验证（管理岗强制）、一次性恢复码、登录与验证码限速、CSRF 全站开启 |
-| 内容 | 版块、主题、楼层回复（软删除保留楼号）、编辑、置顶、加精、每帖协议（默认/CC BY-NC-SA/CC BY-NC-ND/保留所有权利）、Markdown + 白名单清洗 |
+| 账号 | 邀请制（站主/管理员开号）；公开的**注册说明页** `/register`（说明由站主在后台编辑，可按邮箱状态发激活 / 重置邮件）；邮件激活或临时密码；首登强制改密；四级角色 `owner / admin / contributor / member`；只读测试账号与站点官方号；封禁（永久 / 按小时定时）与注销（内容保留，显示为「已注销用户」） |
+| 安全 | 字段级 AES-256-GCM 加密、HMAC 盲索引、启动密钥自检、TOTP 两步验证（管理岗强制）、一次性恢复码、登录与验证码限速、CSRF 全站开启；**附件防盗链**（仅本站来源页面可加载）；**后台路由越权统一 404** |
+| 内容 | 版块（可设**最低角色门槛**）、主题、楼层回复（软删除保留楼号）、编辑、置顶、加精、**主题可见性**（公开 / 私密 / 指定可见 / 对部分人隐藏，名单各 ≤20 人，回复继承主题）、每帖协议（跟随站点默认 / CC0 1.0 / CC BY 4.0 / CC BY-SA 4.0 / CC BY-NC-SA 4.0 / CC BY-NC-ND 4.0 / 保留所有权利）、Markdown + 白名单清洗 |
 | 图片 | 真实格式校验与加密落盘；选择后前端 canvas 裁剪（可「旋转 90°」、可「使用原图」跳过）；Markdown 图片对齐标记 `{align=left}` / `{align=center}` / `{align=right}`；头像统一为 256×256（裁剪过的只缩放 + 白底补方，不再二次裁切） |
 | 代码卡片 | 主题页底部创建，`[[card:N]]` 在正文任意位置内嵌（每帖最多 7 个），iframe 沙箱 + 严格 CSP；下架保留原代码 |
 | 互动 | @提及（用户名或昵称均可）、站内通知与未读角标、点赞、收藏、草稿自动保存、应用内解密搜索 |
@@ -124,6 +126,7 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 | `OWNER_INIT_PASSWORD` | 无 | `init_db.py` 创建站主时使用 |
 | `SITE_NAME` | `豆浆论坛` | 站名，显示在标题与页眉 |
 | `SITE_URL` | `https://90.example.com` | 生成激活/重置链接的基地址；以 `https://` 开头时自动开启 Secure Cookie |
+| `DOCS_URL` | `https://docs90.sadscn.com` | 未登录访问 `/about` 时 302 跳转的公开文档站地址（登录后改为站内渲染） |
 | `SESSION_COOKIE_SECURE` | 由 `SITE_URL` 推断 | 本地 http 调试可设 `0` |
 | `TRUST_PROXY` | `0` | 反向代理后设为 `1`，从 `X-Forwarded-For` 取真实 IP |
 | `FORUM_DATA_DIR` | 项目根目录 | 数据目录 |
@@ -143,14 +146,14 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 面向普通用户的完整手册在 [`docs/使用指南.md`](docs/使用指南.md)，内容包括：
 
 - 拿账号与注册说明页（公开页面、邮箱框会发哪些邮件）
-- 第一次使用（激活 / 改密 / 绑定 2FA / 恢复码）
-- 界面导览、浏览与搜索
-- 发帖、Markdown 语法（含图片对齐与正文内嵌代码卡片）、楼层规则、编辑与删除
-- 图片上传与裁剪（含旋转 90° 与头像归一化）、@提及与通知、收藏 / 草稿 / 点赞
+- 第一次使用（激活 / 改密 / 绑定 2FA / 恢复码）；未登录访问 `/about` 的去向
+- 界面导览、浏览与搜索、**版块访问级别（最低角色）**
+- 发帖、Markdown 语法（含图片对齐与正文内嵌代码卡片）、楼层规则、编辑与删除、**帖子可见性（给谁看 / 不给谁看）**、**帖子协议与站点版权**
+- 图片上传与裁剪（含旋转 90° 与头像归一化）、**附件防盗链与「另存图像」**、@提及与通知、收藏 / 草稿 / 点赞
 - 个人形象、**改名规则与额度**、**发帖限额（按用户 / 版面 / 角色）**、举报流程
-- 安全与隐私、11 条常见问题
+- 安全与隐私（含后台越权 404）、16 条常见问题
 
-同一份文档由 `/about` 路由渲染成站内「指南」页面（顶栏与页脚都有入口），**改 `docs/使用指南.md` 即改页面**，不需要改模板。
+同一份文档由 `/about` 路由渲染成站内「指南」页面（顶栏与页脚都有入口），**改 `docs/使用指南.md` 即改页面**，不需要改模板。未登录访问 `/about` 不会渲染站内页面，而是 302 到公开文档站（`DOCS_URL`）。
 
 ---
 
@@ -188,7 +191,7 @@ run.py            Waitress 启动
 bootstrap.py      本地 .deps/ 引导（可选，不存在时无副作用）
 rotate_keys.py    密钥在线轮换（全量重加密 + 盲索引重建 + 上传文件重加密）
 reset_2fa.py      站主 2FA 应急重置（本机执行，写 audit.log）
-verify.py         端到端验收（220 项）
+verify.py         端到端验收（303 项）
 verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始化幂等）
 check_docs.py     文档站自检：内部链接、标签闭合、样式脚本引用
 ```
@@ -206,7 +209,7 @@ check_docs.py     文档站自检：内部链接、标签闭合、样式脚本�
                      └─ 管理岗未绑 2FA：只放行绑定页
 ```
 
-登录墙是"默认拒绝"的：`OPEN_ENDPOINTS` 白名单之外的所有路由都要求已登录且账号可用。
+登录墙是"默认拒绝"的：`OPEN_ENDPOINTS` 白名单之外的所有路由都要求已登录且账号可用。白名单里是登录 / 2FA / 激活 / 找回、注册说明页 `/register`、使用指南 `/about` 与静态资源；`/about` 视图自身还会判断：未登录时 302 到 `DOCS_URL`（公开文档站），登录后才渲染 `docs/使用指南.md`。
 
 ### 字段级加密
 
@@ -235,6 +238,23 @@ check_docs.py     文档站自检：内部链接、标签闭合、样式脚本�
 | 强制 2FA | — | — | ✓ | ✓ |
 
 蓝色系（HSV 色相 180°~270° 且饱和度 ≥0.2）头衔只有管理岗可以拥有，服务端校验，不是靠前端隐藏。
+
+后台路由（`/admin` 系列）对越权访问统一返回 **404** 而不是 403：普通会员打不开任何后台页面，管理员也打不开站主专属页面（开号、封禁、改角色、重置 2FA、注销、编辑注册说明等），页面都显示「页面不存在」，不暴露后台结构。
+
+### 版块访问级别与主题可见性
+
+内容可见性有两道门，**取最严格，版块门槛优先于主题可见性**：先过版块门槛，再过主题可见性。
+
+- **版块门槛**（`boards.min_role`）：取值 `member / contributor / admin / owner`，按角色 rank 比较。低于门槛时：首页版块列表与发帖页下拉都不出现该版块；直连 `/b/<slug>`、版块内主题、发帖、回帖一律 404。后台「版块管理」可新建 / 修改门槛；初始版块里的「测试版块」（slug `test`）就是 `min_role=admin`，仅管理员及以上可见。
+- **主题可见性**（`topics.visibility`）：
+  - `public` 公开：所有能进版块的人可见；
+  - `private` 私密：仅作者、管理员、站主；
+  - `allow` 指定可见：仅作者、管理岗与 `topic_visibility_users(kind=allow)` 名单内的用户；
+  - `deny` 对部分人隐藏：作者、管理岗与名单外用户可见。
+- **名单**（`topic_visibility_users`）：给谁看 / 不给谁看各最多 `MAX_VISIBILITY_USERS = 20` 人；用用户名或昵称填写（与登录、@提及同一套查找），中英文逗号分隔，重复自动去重；名单里有不存在的用户或超过 20 人会拒绝保存。只有对应的可见性模式使用对应名单，另一个输入框忽略；改回公开 / 私密会清空名单。
+- **回复继承主题可见性**：回复没有独立可见性设置，能看见主题才能回帖。
+- **判定**：`Topic.is_visible_to()`（管理员 / 站主与作者放行）与 `helpers.can_access_board()` 二者都为真才可见；列表查询统一走 `helpers.visible_to_query()`（首页、版块列表、搜索、收藏、个人主页），不满足时列表不出现、直连 404。管理员不受主题可见性限制，但**仍受版块门槛约束**；作者始终可见自己的主题（前提是仍满足版块门槛）。
+- **后台**：发帖 / 编辑主题页都能设置可见性与名单；管理员可以改他人主题的可见性（审核用途）。
 
 ### 名称体系
 
@@ -312,6 +332,15 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 
 即没有网络请求、没有 Cookie、不能跳转。下架只置 `is_disabled`，原代码保留备查。
 
+### 附件防盗链
+
+`/attachment/<aid>` 在登录墙之后，并且校验 `Referer` 的 host 必须等于当前站点 host：
+
+- 站内页面内嵌的图片 / 头像 / 背景正常输出（浏览器会带本站来源页）；
+- 复制地址直接打开（无 `Referer`）、外站页面引用（跨站 `Referer`）一律 404，不暴露资源是否存在；
+- 未登录访问仍先被登录墙 302 到登录页；
+- 但浏览器「另存图像」**技术上无法禁止**：保存的是已经加载并解密到本地的副本，服务端只能在请求层面限制来源。想保护图片，不要上传敏感原图，必要时加可见水印。
+
 ### 其他约定
 
 - **楼层**：主题正文即 1 楼，回复从 2 楼开始；楼层号在事务内 `max(floor)+1`，`UNIQUE(topic_id, floor)` 冲突时重试一次；软删除保留占位、楼号不重排。
@@ -326,10 +355,11 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 
 | 表 | 用途 | 关键列 |
 |----|------|--------|
-| `users` | 账号 | `username_enc` / `username_bidx` / `nickname_enc` / `nickname_bidx` / `email_enc` / `password_hash` / `role` / `totp_secret_enc` |
+| `users` | 账号 | `username_enc` / `username_bidx` / `nickname_enc` / `nickname_bidx` / `email_enc` / `password_hash` / `role` / `totp_secret_enc` / `is_deleted`、`banned_until`（注销 / 定时封禁） |
 | `meta` | 键值元数据 | `enc_check` 密钥指纹；`register_intro` 注册页说明（公开文案，明文 Markdown，不加密） |
-| `boards` | 版块 | `slug`、`sort_order` |
-| `topics` | 主题 | `board_id`、`author_id`、`title_enc`、`content_enc`、`is_pinned/is_digest/is_deleted`、`last_reply_at` |
+| `boards` | 版块 | `slug`、`sort_order`、`min_role`（访问级别：member/contributor/admin/owner） |
+| `topics` | 主题 | `board_id`、`author_id`、`title_enc`、`content_enc`、`license`（协议，NULL=跟随站点默认）、`visibility`（public/private/allow/deny）、`is_pinned/is_digest/is_deleted`、`last_reply_at` |
+| `topic_visibility_users` | 主题可见性名单 | `topic_id` + `user_id` 唯一、`kind`（allow / deny） |
 | `posts` | 回复（楼层） | `topic_id` + `floor` 唯一、`content_enc` |
 | `likes` / `favorites` | 点赞 / 收藏 | 复合主键 |
 | `drafts` | 草稿 | `user_id`、`board_id`、加密标题正文 |
@@ -351,10 +381,10 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 
 | 路径 | 方法 | 说明 | 权限 |
 |------|------|------|------|
-| `/` | GET | 首页：版块、最新主题、统计 | 登录 |
-| `/b/<slug>` | GET | 版块主题列表 | 登录 |
-| `/topic/<tid>` | GET | 主题与楼层 | 登录 |
-| `/topic/new` | GET/POST | 发主题 | 登录 |
+| `/` | GET | 首页：版块、最新主题、统计（版块与主题按可见性过滤） | 登录 |
+| `/b/<slug>` | GET | 版块主题列表（低于版块最低角色 404） | 登录 |
+| `/topic/<tid>` | GET | 主题与楼层（版块门槛 + 主题可见性不满足时 404） | 登录 |
+| `/topic/new` | GET/POST | 发主题（版块低于门槛时 404） | 登录 |
 | `/topic/<tid>/reply` | POST | 回帖 | 登录 |
 | `/topic/<tid>/edit`、`/post/<pid>/edit` | GET/POST | 编辑 | 作者 / 管理岗 |
 | `/topic/<tid>/delete`、`/post/<pid>/delete` | POST | 软删除 | 作者 / 管理岗 |
@@ -363,10 +393,10 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/notifications` | GET | 通知 | 登录 |
 | `/search` | GET | 解密搜索 | 登录 |
 | `/user/<uid>` | GET | 个人主页 | 登录 |
-| `/about` | GET | 使用指南（渲染 `docs/使用指南.md`） | 登录 |
+| `/about` | GET | 使用指南：未登录 302 到 `DOCS_URL`，登录后渲染 `docs/使用指南.md` | 公开 |
 | `/report` | POST | 举报 | 登录 |
 | `/sandbox/<cid>` | GET | 代码卡片沙箱 | 登录 |
-| `/attachment/<aid>` | GET | 解密输出附件 | 登录（任意已登录用户，附件 id 可枚举，取舍见安全页） |
+| `/attachment/<aid>` | GET | 解密输出附件（需本站 `Referer`，否则 404） | 登录（任意已登录用户，附件 id 可枚举，取舍见安全页） |
 | `/login`、`/login/2fa` | GET/POST | 登录与两步验证 | 公开 |
 | `/register` | GET/POST | 注册说明页：站主可编辑的开号说明 + 邮箱框（按邮箱状态发激活 / 重置邮件，不开放自助注册） | 公开（已登录访问 404） |
 | `/logout` | GET | 退出 | 登录 |
@@ -391,7 +421,7 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 |------|------|------|------|
 | `/admin` | GET | 后台首页（统计、最近举报、限额数） | 管理岗 |
 | `/admin/reports`、`/admin/reports/<rid>/handle` | GET/POST | 举报处理 | 管理岗 |
-| `/admin/boards` | GET/POST | 版块管理 | 管理岗 |
+| `/admin/boards` | GET/POST | 版块管理（含最低角色 `min_role`） | 管理岗 |
 | `/admin/topic/<tid>/pin`、`/digest` | POST | 置顶 / 加精 | 管理岗 |
 | `/admin/codecard/<cid>/disable` | POST | 下架代码卡片 | 管理岗 |
 | `/admin/users/<uid>/avatar/reset` | POST | 重置头像 | 管理岗 |
@@ -399,7 +429,9 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/admin/limits/<uid>/<lid>/toggle`、`/delete` | POST | 启用停用 / 删除限额 | 管理岗 |
 | `/admin/users`、`/admin/users/new` | GET/POST | 账号列表 / 开号 | 站主 |
 | `/admin/register` | GET/POST | 编辑注册说明页正文（Markdown，存 `meta.register_intro`） | 站主 |
-| `/admin/users/<uid>/{ban,unban,role,title,reset,2fa/reset}` | POST | 封禁、改角色、头衔、重置 | 站主 |
+| `/admin/users/<uid>/{ban,unban,delete,role,title,identity,reset,2fa/reset}` | POST | 封禁 / 解封 / 注销、改角色与身份、头衔、重置密码与 2FA | 站主 |
+
+非管理岗访问 `/admin` 系列一律 **404**（不是 403）；管理员访问站主专属路由同样 404，不暴露后台结构。
 
 ---
 
@@ -442,11 +474,11 @@ check("名字", 条件, 实际值)          # 直接追加；脚本最后统一�
 ## 测试与验收
 
 ```bash
-python verify.py        # 220 项端到端检查
+python verify.py        # 303 项端到端检查
 python verify_ops.py    # 10 项运维检查（需先跑 verify.py）
 ```
 
-`verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、图片对齐标记、正文内嵌代码卡片及 7 个上限、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、测试账号只读、站点官方号、注册说明页（公开访问 / 已登录 404 / 说明可编辑 / 未知邮箱与未配 SMTP 的提示 / 邮箱格式校验）、指南页渲染、登录限速、密文落库抽样。
+`verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、图片对齐标记、正文内嵌代码卡片及 7 个上限、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、测试账号只读、站点官方号、注册说明页（公开访问 / 已登录 404 / 说明可编辑 / 未知邮箱与未配 SMTP 的提示 / 邮箱格式校验）、指南页渲染、登录限速、密文落库抽样、**版块访问级别**（四种门槛的创建 / 修改 / 越权 404）、**主题可见性**（private / allow / deny、名单上限与不存在用户、回复继承、列表 / 搜索 / 收藏 / 个人主页过滤）、**`/about` 未登录 302 到文档站**、**附件防盗链**（无 Referer / 跨站 404）、**后台越权 404**。
 
 `verify_ops.py` 覆盖：密钥轮换后可读、旧密钥拒绝启动、盲索引可查、上传文件可解密、`init_db.py` 幂等。
 
@@ -492,7 +524,9 @@ python reset_2fa.py owner
 - 启动指纹校验，密钥错误时拒绝启动而不是静默写坏数据；
 - 所有写操作走 CSRF；所有输出经 Jinja2 转义或 bleach 白名单；
 - 代码卡片无 same-origin、无网络、无表单提交；
-- 附件按登录态鉴权输出，响应带 `nosniff`；
+- 附件按登录态鉴权输出，响应带 `nosniff`，并校验 `Referer` 必须来自本站（防盗链）；
+- 版块最低角色 + 主题可见性双层过滤，越权时列表不可见、直连 404；
+- 后台路由越权统一 404，不暴露后台存在；
 - 管理岗强制 2FA，站主账号行写保护（不能封禁/降级/重置 2FA）；
 - 举报记录只增不删。
 
@@ -505,6 +539,7 @@ python reset_2fa.py owner
 | 加密字段 | 无法 SQL 模糊查询/排序 | 昵称、邮箱只支持精确匹配 |
 | 会话 | Flask 默认签名 Cookie | 没有服务端会话吊销列表，改密后旧会话仍在有效期内（`session_protection=strong` 缓解） |
 | 恢复码 | 10 个一次性 | 全部用完只能管理员重置 2FA |
+| 附件防盗链 | 校验 `Referer` | 浏览器「另存图像」无法禁止；复制地址直开 / 外站引用已 404 |
 
 ---
 
@@ -525,8 +560,18 @@ A：可以，但要把内存限速换成 Nginx 或 Redis 级别；SQLite 建议�
 **Q：怎么改成开放注册？**
 A：需要新增注册路由与验证码/邮箱验证，并对接开号逻辑；当前设计是邀请制，故意不提供。公开的 `/register` 只是给未登录访客看的开号说明 + 按邮箱触发激活 / 重置邮件，不是注册接口，不创建账号。
 
+**Q：为什么我访问 `/about` 被跳到了另一个站点？**
+A：未登录访问 `/about` 会 302 到公开文档站（`DOCS_URL`，默认 <https://docs90.sadscn.com>）；登录后同一地址在站内渲染 `docs/使用指南.md`。
+
+**Q：为什么直接打开图片地址是 404？「另存图像」能禁止吗？**
+A：附件输出要求 `Referer` 来自本站：复制地址直开（无 Referer）或外站引用都会 404，站内页面内嵌则正常。但「另存图像」无法在技术上禁止——浏览器保存的是已加载到本地的副本。想保护图片请勿上传敏感原图，必要时加水印。
+
 ---
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。Copyright (c) 2026 sad_the_bee。
+站点程序与模板代码：MIT，见 [LICENSE](LICENSE)。Copyright (c) 2026 sad_the_bee。
+
+用户内容：版权归原作者；除帖子内另行声明外，默认按 **CC BY-NC-SA 4.0** 共享（页脚同款声明）。每帖可单独选择跟随站点默认 / CC0 1.0 / CC BY 4.0 / CC BY-SA 4.0 / CC BY-NC-SA 4.0 / CC BY-NC-ND 4.0 / 保留所有权利。
+
+版本公告：由站点官方号发布，统一以 **CC BY 4.0** 授权。
