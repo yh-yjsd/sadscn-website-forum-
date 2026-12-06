@@ -550,7 +550,10 @@ def set_role(uid):
 @login_required
 @owner_required
 def set_title(uid):
-    user = _user_or_404(uid)
+    # 官方号也允许站主设置头衔（其它管理动作仍返回 403）
+    user = db.session.get(User, uid)
+    if user is None:
+        abort(404)
     if not user.can_have_title:
         abort(400)  # 目标无头衔资格
     color = (request.form.get("title_color") or "").strip() or None

@@ -1277,6 +1277,16 @@ def main():
         "改名后官方号仍不可封禁",
         owner.post("/admin/users/%s/ban" % official_id, {}).status_code == 403,
     )
+    response = owner.post(
+        "/admin/users/%s/title" % official_id,
+        {"title": "官方公告", "title_color": "#8a8f98"},
+    )
+    check("站主可给官方号设置头衔", response.status_code == 302, response.status_code)
+    with app.app_context():
+        check(
+            "官方号头衔已保存",
+            db.session.get(User, official_id).title == "官方公告",
+        )
 
     # ---------- 登录限速 ----------
     attacker = Client()

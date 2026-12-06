@@ -35,7 +35,8 @@ def main():
             author_id=official.id,
             title=title,
             content=body,
-            is_pinned=True,
+            is_pinned=False,   # 只加精，不置顶
+            is_digest=True,
             created_at=utcnow(),
             last_reply_at=utcnow(),
         )
