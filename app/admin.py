@@ -105,7 +105,6 @@ def dashboard():
         "topics": Topic.query.filter_by(is_deleted=False).count(),
         "posts": Post.query.filter_by(is_deleted=False).count(),
         "cards": CodeCard.query.count(),
-        "limits": PostLimit.query.filter_by(is_enabled=True).count(),
     }
     recent = (
         Report.query.order_by(Report.created_at.desc()).limit(5).all()
