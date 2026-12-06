@@ -32,7 +32,11 @@ def main():
         title = (args.title or "").strip()[:120] or "站点公告"
         body = (args.body or "").strip() or title
         if args.commit:
-            body = body.rstrip() + "\n\n提交：`%s`" % args.commit
+            if title.startswith("版本更新："):
+                title = "版本更新：%s %s" % (args.commit, title[len("版本更新："):].strip())
+            else:
+                title = "%s %s" % (args.commit, title)
+            title = title[:120]
         topic = Topic(
             board_id=board.id,
             author_id=official.id,
