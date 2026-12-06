@@ -539,3 +539,61 @@ dialog h2 { margin-bottom: 12px; }
 
 .inline-card { margin: 12px 0; }
 .inline-card .code-card-frame { width: 100%; min-height: 220px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+
+/* ---------- 移动端与排版自查修正 ---------- */
+img { max-width: 100%; height: auto; }
+.post-content, .topic-header, .card, td { overflow-wrap: anywhere; }
+dialog { width: min(94vw, 520px); box-sizing: border-box; }
+dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.post-head > span, .topic-header time, .pager-info, .post-side .role { white-space: nowrap; }
+.post-side .role { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+@media (max-width: 720px) {
+  .container { padding: 12px 12px 34px; }
+  .topbar-inner { padding: 8px 12px; gap: 8px; }
+  .mainnav {
+    order: 3;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 14px;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mainnav::-webkit-scrollbar { display: none; }
+  .mainnav a { white-space: nowrap; }
+  .userbox { margin-left: auto; gap: 8px; font-size: 13px; }
+  .me-name { max-width: 5.5em; }
+  .spread { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .row { gap: 8px; }
+  .topic-header h1 { font-size: 22px; line-height: 1.35; }
+  .post-head { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .post-body { padding: 12px; }
+  .post-actions { gap: 8px; }
+  .form-actions { flex-wrap: wrap; }
+  .form-actions .btn { flex: 1 1 auto; text-align: center; }
+  .table-wrap { border-radius: 10px; }
+  table.data { min-width: 540px; }
+  .pager { flex-wrap: wrap; gap: 8px; }
+  .pager .btn { flex: 1 1 auto; text-align: center; }
+  .card { padding: 14px; }
+  .auth-card { padding: 18px; }
+  .crop-panel { padding: 12px; }
+  .crop-stage { max-width: calc(100vw - 48px); }
+  .upload-holder { flex-wrap: wrap; }
+  .flash { font-size: 13px; }
+}
+
+@media (max-width: 480px) {
+  .brand { font-size: 15px; }
+  .mainnav { gap: 12px; font-size: 13px; }
+  .topic-header h1 { font-size: 20px; }
+  .post-content { font-size: 15px; }
+  .post-side { padding: 10px 12px; }
+  .form-grid { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: 1fr 1fr; }
+  .badge { font-size: 11px; padding: 1px 7px; }
+  .btn { padding: 7px 12px; }
+  .hint { font-size: 11.5px; }
+}
