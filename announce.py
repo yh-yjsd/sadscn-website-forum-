@@ -49,8 +49,13 @@ def main():
             last_reply_at=utcnow(),
         )
         db.session.add(topic)
+        db.session.flush()
+        # 新公告发布后，取消更早公告的加精（只保留最新一篇在精华区）
+        Topic.query.filter(
+            Topic.author_id == official.id, Topic.id != topic.id
+        ).update({Topic.is_digest: False}, synchronize_session=False)
         db.session.commit()
-        print("已发布公告 topic_id=%s title=%s" % (topic.id, title))
+        print("已发布公告 topic_id=%s title=%s（旧公告已取消加精）" % (topic.id, title))
     return 0
 
 
