@@ -1,6 +1,8 @@
 {% macro avatar(user, size=32) -%}
 {% if user and user.avatar_att_id %}
   <img class="avatar" width="{{ size }}" height="{{ size }}" src="{{ url_for('attachment.serve', aid=user.avatar_att_id) }}" alt="{{ user.display_name }} 的头像">
+{% elif mood_avatar and mood_avatar != 'default' %}
+  <img class="avatar" width="{{ size }}" height="{{ size }}" src="{{ url_for('static', filename='mascot-' ~ mood_avatar ~ '.webp') }}" alt="默认头像">
 {% else %}
   <img class="avatar" width="{{ size }}" height="{{ size }}" src="{{ url_for('static', filename='default-avatar.svg') }}" alt="默认头像">
 {% endif %}

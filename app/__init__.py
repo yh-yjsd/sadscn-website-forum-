@@ -207,6 +207,7 @@ def _register_template_helpers(app):
             "reports_pending": pending,
             "CODECARD_MIN_ROLE": app.config["CODECARD_MIN_ROLE"],
             "REPORT_REASONS": _reasons(),
+            "mood_avatar": _mood_avatar(),
             "LICENSE_OPTIONS": _license_options(),
             "LICENSE_LINKS": _license_links(),
             "VISIBILITY_OPTIONS": _visibility_options(),
@@ -218,6 +219,26 @@ def _reasons():
     from .models import REPORT_REASONS
 
     return REPORT_REASONS
+
+
+MOOD_PROFILE_ENDPOINTS = {"forum.user_profile", "auth.profile", "admin.users", "admin.user_limits"}
+
+
+def _mood_avatar():
+    """默认头像的表情：活跃=开心，1~3 分钟未动=疑惑，超过 3 分钟=难过；用户资料页用默认头像。"""
+    import time
+
+    if request.endpoint in MOOD_PROFILE_ENDPOINTS:
+        return "default"
+    now = time.time()
+    last = session.get("last_seen")
+    if last is None:
+        mood = "happy"
+    else:
+        gap = now - last
+        mood = "happy" if gap <= 60 else ("puzzled" if gap <= 180 else "sad")
+    session["last_seen"] = now
+    return mood
 
 
 def _license_options():
