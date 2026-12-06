@@ -970,6 +970,27 @@ def main():
         bob_user = db.session.get(User, bob_id)
         check("降级会员后头衔与颜色清空", bob_user.title is None and bob_user.title_color is None)
 
+    # ---------- 发件人策略 ----------
+    from app.mail import build_message, sender_address
+
+    with app.test_request_context():
+        old_from, old_noreply = app.config["MAIL_FROM"], app.config["MAIL_FROM_NOREPLY"]
+        app.config["MAIL_FROM"] = "admin@example.com"
+        app.config["MAIL_FROM_NOREPLY"] = "noreply@example.com"
+        check("默认发件人取 MAIL_FROM", sender_address() == "admin@example.com")
+        check("可显式指定发件人", sender_address("x@example.com") == "x@example.com")
+        check(
+            "重置邮件用 noreply 发件人",
+            build_message("a@b.c", "s", "b", "noreply@example.com")["From"]
+            == "noreply@example.com",
+        )
+        check(
+            "普通邮件用 admin 发件人",
+            build_message("a@b.c", "s", "b")["From"] == "admin@example.com",
+        )
+        app.config["MAIL_FROM"] = old_from
+        app.config["MAIL_FROM_NOREPLY"] = old_noreply
+
     # ---------- 登录限速 ----------
     attacker = Client()
     attacker.get("/login")

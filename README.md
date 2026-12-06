@@ -128,7 +128,8 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 | `FORUM_DB` | `<DATA_DIR>/forum.db` | 数据库路径 |
 | `FORUM_UPLOADS` | `<DATA_DIR>/uploads` | 上传目录 |
 | `SMTP_HOST` / `SMTP_PORT` | 空 / `465` | 465 走 SSL，587 走 STARTTLS；留空则降级为线下发临时密码 |
-| `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | 空 | 发信账号与发件人 |
+| `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | 空 | 发信账号与默认发件人（可带显示名，如 `豆浆论坛 <admin@example.com>`） |
+| `MAIL_FROM_NOREPLY` | 空 | 密码类邮件（重置密码）的发件人；留空回退到 `MAIL_FROM` |
 | `CODECARD_MIN_ROLE` | `member` | 可用代码卡片的最低角色 |
 
 代码内约定（`app/config.py`）：`POST_INTERVAL_SECONDS=15`、`LOGIN_MAX_FAILURES=5`、`REPORT_DAILY_LIMIT=10`、`NAME_CHANGE_LIMIT=2`、`NAME_CHANGE_WINDOW_MONTHS=5`。

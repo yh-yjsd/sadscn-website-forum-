@@ -90,6 +90,8 @@ class Config:
     SMTP_USER = os.environ.get("SMTP_USER", "").strip()
     SMTP_PASS = os.environ.get("SMTP_PASS", "")
     MAIL_FROM = os.environ.get("MAIL_FROM", "").strip()
+    # 密码类邮件（重置等）用这个地址；留空则回退到 MAIL_FROM
+    MAIL_FROM_NOREPLY = os.environ.get("MAIL_FROM_NOREPLY", "").strip()
 
     # --- 限速参数（秒）---
     LOGIN_MAX_FAILURES = 5
