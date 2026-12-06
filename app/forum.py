@@ -16,7 +16,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 
 from .extensions import db
@@ -189,21 +189,40 @@ def _can_view_topic(topic_obj, user=None):
 # 首页 / 版块
 # --------------------------------------------------------------------------- #
 
+def _hot_order():
+    """热度：回复数为主，精华有额外权重（SQLite 兼容）。"""
+    return (
+        (Topic.reply_count * 3)
+        + case((Topic.is_digest.is_(True), 25), else_=0)
+    )
+
+
+def _sorted(order_by_time, sort):
+    """置顶永远最前；sort=hot 时按热度，否则按最后回复时间。"""
+    if sort == "hot":
+        return order_by_time.order_by(
+            Topic.is_pinned.desc(), _hot_order().desc(), Topic.last_reply_at.desc()
+        )
+    return order_by_time.order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
+
+
+def _sort_arg():
+    value = (request.args.get("sort") or "time").strip().lower()
+    return value if value in ("time", "hot") else "time"
+
+
 @bp.route("/")
 def index():
     boards = accessible_boards(current_user)
+    sort = _sort_arg()
     visible_topics = visible_to_query(Topic.query.filter_by(is_deleted=False), current_user)
-    latest = (
-        visible_topics.order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
-        .limit(15)
-        .all()
-    )
+    latest = _sorted(visible_topics, sort).limit(15).all()
     stats = {
         "topics": visible_topics.count(),
         "posts": Post.query.filter_by(is_deleted=False).count(),
         "users": User.query.filter_by(is_active=True).count(),
     }
-    return render_template("index.html", boards=boards, latest=latest, stats=stats)
+    return render_template("index.html", boards=boards, latest=latest, stats=stats, sort=sort)
 
 
 @bp.route("/b/<slug>")
@@ -212,11 +231,15 @@ def board(slug):
     if board_obj is None or not can_access_board(board_obj, current_user):
         abort(404)
     page = page_arg()
-    query = visible_to_query(
-        Topic.query.filter_by(board_id=board_obj.id, is_deleted=False), current_user
-    ).order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
+    sort = _sort_arg()
+    query = _sorted(
+        visible_to_query(
+            Topic.query.filter_by(board_id=board_obj.id, is_deleted=False), current_user
+        ),
+        sort,
+    )
     pager = paginate(query, page, TOPICS_PER_PAGE)
-    return render_template("board.html", board=board_obj, pager=pager)
+    return render_template("board.html", board=board_obj, pager=pager, sort=sort)
 
 
 # --------------------------------------------------------------------------- #

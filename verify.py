@@ -540,6 +540,13 @@ def main():
         "无 Referer 直接访问附件 → 404",
         alice.get("/attachment/%s" % att_id).status_code == 404,
     )
+    check("首页按热度排序可访问", alice.get("/?sort=hot").status_code == 200)
+    check("版块按热度排序可访问", alice.get("/b/general?sort=hot").status_code == 200)
+    check(
+        "非法排序参数回退时间排序",
+        alice.get("/b/general?sort=bogus").status_code == 200,
+    )
+
     # ---------- 帖子附件（file purpose） ----------
     alice.get("/topic/%s" % topic_id)
     response = alice.post(

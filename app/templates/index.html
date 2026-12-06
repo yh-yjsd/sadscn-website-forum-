@@ -25,7 +25,13 @@
 
 <div class="spread page-head">
   <h2>最新主题</h2>
-  {% if not current_user.is_test_account %}<a class="btn btn-ghost btn-tiny" href="{{ url_for('forum.new_topic') }}">发帖</a>{% endif %}
+  <div class="row">
+    <a class="btn btn-ghost btn-tiny {{ 'active' if sort == 'time' }}"
+       href="{{ url_for('forum.index', sort='time') }}">按时间</a>
+    <a class="btn btn-ghost btn-tiny {{ 'active' if sort == 'hot' }}"
+       href="{{ url_for('forum.index', sort='hot') }}">按热度</a>
+    {% if not current_user.is_test_account %}<a class="btn btn-ghost btn-tiny" href="{{ url_for('forum.new_topic') }}">发帖</a>{% endif %}
+  </div>
 </div>
 <div class="topic-list">
   {% for topic in latest %}
