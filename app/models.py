@@ -339,6 +339,14 @@ class Like(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
 
+class TopicLike(db.Model):
+    __tablename__ = "topic_likes"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), primary_key=True)
+    topic_id = db.Column(db.Integer, db.ForeignKey("topics.id"), primary_key=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
 class Favorite(db.Model):
     __tablename__ = "favorites"
 

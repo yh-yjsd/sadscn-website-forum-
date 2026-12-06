@@ -17,6 +17,7 @@ from .models import (
     CodeCard,
     Draft,
     Like,
+    TopicLike,
     Notification,
     Post,
     Report,
@@ -28,7 +29,8 @@ bp = Blueprint("api", __name__, url_prefix="/api")
 
 RULES = {  # purpose: (允许扩展名, 大小上限, kind)
     "post": ({"jpg", "jpeg", "png", "gif", "webp"}, 5 * 1024 * 1024, "image"),
-    "file": ({"pdf", "zip", "txt", "docx", "xlsx"}, 20 * 1024 * 1024, "file"),
+    # 附件不限制扩展名（任意文件都可上传）；kind=file 走下载，不会内联执行
+    "file": (None, 20 * 1024 * 1024, "file"),
     "avatar": ({"jpg", "jpeg", "png", "webp"}, 2 * 1024 * 1024, "avatar"),
     "site_bg": ({"jpg", "jpeg", "png", "webp"}, 5 * 1024 * 1024, "site_bg"),
     "profile_bg": ({"jpg", "jpeg", "png", "webp"}, 5 * 1024 * 1024, "profile_bg"),
@@ -45,6 +47,28 @@ def _json_body():
 # --------------------------------------------------------------------------- #
 # 点赞（幂等切换）
 # --------------------------------------------------------------------------- #
+
+@bp.route("/topic/<int:tid>/like", methods=["POST"])
+@login_required
+def topic_like(tid):
+    topic_obj = db.session.get(Topic, tid)
+    if topic_obj is None or topic_obj.is_deleted:
+        abort(404)
+    from .forum import _can_view_topic
+
+    if not _can_view_topic(topic_obj):
+        abort(404)
+    row = TopicLike.query.filter_by(user_id=current_user.id, topic_id=tid).first()
+    if row is None:
+        db.session.add(TopicLike(user_id=current_user.id, topic_id=tid))
+        liked = True
+    else:
+        db.session.delete(row)
+        liked = False
+    db.session.commit()
+    count = TopicLike.query.filter_by(topic_id=tid).count()
+    return jsonify(liked=liked, count=count)
+
 
 @bp.route("/post/<int:pid>/like", methods=["POST"])
 @login_required
@@ -80,10 +104,11 @@ def upload():
         abort(400)
     exts, max_size, kind = RULES[purpose]
     file = request.files.get("file")
-    if file is None or "." not in (file.filename or ""):
+    filename = file.filename if file is not None else ""
+    if file is None or not filename:
         abort(400)
-    ext = file.filename.rsplit(".", 1)[1].lower()
-    if ext not in exts:
+    ext = filename.rsplit(".", 1)[1].lower() if "." in filename else ""
+    if exts is not None and ext not in exts:
         abort(400)
     data = file.read()
     if not data:

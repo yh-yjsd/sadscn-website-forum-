@@ -797,3 +797,23 @@
     window.__favPuzzled = setTimeout(function () { setMood("puzzled"); }, 60000);
     window.__favSad = setTimeout(function () { setMood("sad"); }, 180000);
   })();
+
+  /* ---------- 主题点赞 ---------- */
+  var topicLike = document.querySelector("[data-topic-like]");
+  if (topicLike) {
+    topicLike.addEventListener("click", function () {
+      var tid = topicLike.getAttribute("data-topic-like");
+      fetch("/api/topic/" + tid + "/like", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-CSRFToken": CSRF }
+      }).then(function (r) {
+        if (!r.ok) throw new Error("操作失败");
+        return r.json();
+      }).then(function (data) {
+        topicLike.classList.toggle("liked", data.liked);
+        var count = topicLike.querySelector(".topic-like-count");
+        if (count) count.textContent = data.count;
+      }).catch(function (err) { window.alert(err.message || "操作失败"); });
+    });
+  }

@@ -13,6 +13,9 @@
   </div>
   <h1>{{ topic.title }}</h1>
   <div class="small muted" style="margin-bottom:6px">
+    <button class="like-btn {{ 'liked' if topic_liked }}" type="button" data-topic-like="{{ topic.id }}">
+      ♥ <span class="topic-like-count">{{ topic_like_count }}</span>
+    </button>
     <span class="badge">可见性：{{ VISIBILITY_OPTIONS.get(topic.visibility or 'public', '公开') }}</span>
     {% if visibility_names %}
       <span class="badge badge-muted">
@@ -21,6 +24,9 @@
     {% endif %}
   </div>
   <div class="small muted" style="margin-bottom:6px">
+    <button class="like-btn {{ 'liked' if topic_liked }}" type="button" data-topic-like="{{ topic.id }}">
+      ♥ <span class="topic-like-count">{{ topic_like_count }}</span>
+    </button>
     {% set lic = topic.license or 'default' %}
     <span class="badge badge-muted">
       {% if lic in LICENSE_LINKS %}
@@ -159,11 +165,11 @@
         </label>
       <label class="btn btn-tiny btn-ghost" style="margin:0;cursor:pointer;color:var(--text)">
         插入附件
-        <input type="file" accept=".pdf,.zip,.txt,.docx,.xlsx"
+        <input type="file" 
                data-upload-purpose="file" data-target="#reply-content" style="display:none">
       </label>
 
-        <span class="hint">图片 ≤5MB，附件 ≤20MB（PDF/ZIP/TXT/DOCX/XLSX），上传后自动插入链接。</span>
+        <span class="hint">图片 ≤5MB；附件 ≤20MB，任意文件类型，上传后自动插入链接。</span>
       </div>
     </div>
     <div class="form-actions">

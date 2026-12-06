@@ -44,6 +44,7 @@ from .models import (
     Draft,
     Favorite,
     Like,
+    TopicLike,
     Notification,
     Post,
     Report,
@@ -190,9 +191,16 @@ def _can_view_topic(topic_obj, user=None):
 # --------------------------------------------------------------------------- #
 
 def _hot_order():
-    """热度：回复数为主，精华有额外权重（SQLite 兼容）。"""
+    """热度：回复数×3 + 点赞×4 + 精华 +25（SQLite 兼容）。"""
+    like_count = (
+        db.session.query(func.count(TopicLike.user_id))
+        .filter(TopicLike.topic_id == Topic.id)
+        .correlate(Topic)
+        .scalar_subquery()
+    )
     return (
         (Topic.reply_count * 3)
+        + like_count * 4
         + case((Topic.is_digest.is_(True), 25), else_=0)
     )
 
@@ -322,6 +330,11 @@ def topic(tid):
         posts=posts,
         likes=likes,
         liked=liked,
+        topic_like_count=TopicLike.query.filter_by(topic_id=tid).count(),
+        topic_liked=TopicLike.query.filter_by(
+            topic_id=tid, user_id=current_user.id
+        ).first()
+        is not None,
         cards=cards,
         cards_by_post=cards_by_post,
         is_favorited=is_favorited,

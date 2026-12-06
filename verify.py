@@ -573,6 +573,30 @@ def main():
         "附件链接渲染为可点击链接",
         ('href="/attachment/%s"' % file_id).encode() in page,
     )
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/api/upload",
+        {"purpose": "file"},
+        files={"file": (io.BytesIO(b"MZ...exe"), "setup.exe")},
+    )
+    check("任意类型附件（.exe）可上传", response.status_code == 200, response.get_json())
+    exe_id = response.get_json()["id"]
+    exe_served = alice.get(
+        "/attachment/%s" % exe_id, headers={"Referer": "http://localhost/topic/1"}
+    )
+    check(
+        "可执行附件按下载返回不内联执行",
+        exe_served.status_code == 200
+        and "attachment" in exe_served.headers.get("Content-Disposition", ""),
+    )
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/api/upload",
+        {"purpose": "file"},
+        files={"file": (io.BytesIO(b"no extension"), "README")},
+    )
+    check("无扩展名附件可上传", response.status_code == 200, response.get_json())
+
     served_file = alice.get(
         "/attachment/%s" % file_id, headers={"Referer": "http://localhost/topic/1"}
     )
@@ -687,6 +711,19 @@ def main():
         "默认协议显示站级说明",
         "跟随站点默认".encode() in alice.get("/topic/%s" % topic_id).data,
     )
+
+    # ---------- 主题点赞 ----------
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post("/api/topic/%s/like" % topic_id)
+    check("点赞主题成功", response.status_code == 200 and response.get_json()["liked"] is True)
+    bob.get("/topic/%s" % topic_id)
+    response = bob.post("/api/topic/%s/like" % topic_id)
+    check("第二人点赞计数为 2", response.get_json()["count"] == 2, response.get_json())
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post("/api/topic/%s/like" % topic_id)
+    check("再次点击取消点赞", response.get_json()["liked"] is False)
+    page = alice.get("/topic/%s" % topic_id).data
+    check("主题页显示点赞按钮", b"data-topic-like" in page)
 
     # ---------- @提及通知 ----------
     bob.get("/topic/%s" % topic_id)
