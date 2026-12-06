@@ -57,13 +57,14 @@ def send_mail(to_addr, subject, body, from_addr=None):
 
 
 def send_activation_mail(user, token, site_url):
-    """激活邮件走默认发件人（管理邮箱），用户可直接回复咨询。"""
+    """激活邮件：登录类邮件，统一用 noreply 发件人（不接收回复）。"""
     link = "%s/activate/%s" % (site_url.rstrip("/"), token)
     return send_mail(
         user.email,
         "【%s】账号激活" % current_app.config["SITE_NAME"],
         "你好 %s：\n\n请点击下面的链接设置密码并激活账号（48 小时内有效）：\n%s\n\n"
         "如果这不是你本人操作，请忽略本邮件。\n" % (user.username, link),
+        from_addr=current_app.config.get("MAIL_FROM_NOREPLY") or None,
     )
 
 

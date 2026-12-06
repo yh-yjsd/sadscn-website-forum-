@@ -988,6 +988,30 @@ def main():
             "普通邮件用 admin 发件人",
             build_message("a@b.c", "s", "b")["From"] == "admin@example.com",
         )
+
+        # 激活邮件也要走 noreply（不再用默认发件人）
+        import app.mail as mail_mod
+
+        captured = {}
+        original_send = mail_mod.send_mail
+
+        def fake_send(to_addr, subject, body, from_addr=None):
+            captured["from"] = from_addr
+            captured["to"] = to_addr
+            return True
+
+        class StubUser:
+            username = "stub"
+            email = "stub@example.com"
+
+        mail_mod.send_mail = fake_send
+        try:
+            mail_mod.send_activation_mail(StubUser(), "tok", "https://example.com")
+        finally:
+            mail_mod.send_mail = original_send
+        check("激活邮件使用 noreply 发件人", captured.get("from") == "noreply@example.com")
+        check("激活邮件发给用户邮箱", captured.get("to") == "stub@example.com")
+
         app.config["MAIL_FROM"] = old_from
         app.config["MAIL_FROM_NOREPLY"] = old_noreply
 
