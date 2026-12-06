@@ -420,10 +420,33 @@ def ban_user(uid):
         abort(403)  # 站主不可被封禁
     if user.id == current_user.id:
         abort(403)
+    hours = request.form.get("duration", type=int) or 0
     user.is_active = False
+    user.banned_until = utcnow() + timedelta(hours=hours) if hours > 0 else None
     db.session.commit()
-    current_app.logger.info("user_banned id=%s operator=%s", uid, current_user.id)
-    flash("账号已封禁", "success")
+    current_app.logger.info(
+        "user_banned id=%s hours=%s operator=%s", uid, hours, current_user.id
+    )
+    if hours > 0:
+        flash("账号已封禁 %d 小时，到期自动解封" % hours, "success")
+    else:
+        flash("账号已永久封禁（可随时手动解禁）", "success")
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/delete", methods=["POST"])
+@login_required
+@owner_required
+def delete_user(uid):
+    from .models import soft_delete_user
+
+    user = _user_or_404(uid)
+    if user.is_owner or user.id == current_user.id:
+        abort(403)
+    soft_delete_user(user)
+    db.session.commit()
+    current_app.logger.info("user_deleted id=%s operator=%s", uid, current_user.id)
+    flash("账号已注销：内容保留，显示为「已注销用户」", "success")
     return redirect(url_for("admin.users"))
 
 
@@ -433,6 +456,7 @@ def ban_user(uid):
 def unban_user(uid):
     user = _user_or_404(uid)
     user.is_active = True
+    user.banned_until = None
     db.session.commit()
     current_app.logger.info("user_unbanned id=%s operator=%s", uid, current_user.id)
     flash("账号已解封", "success")
@@ -614,8 +638,8 @@ def _parse_amounts():
     if unit not in WINDOW_UNITS:
         return None, "时间单位不支持"
     window_seconds = window_value * WINDOW_UNITS[unit]
-    if not 1 <= max_posts <= MAX_POSTS:
-        return None, "帖数需在 1~%d 之间" % MAX_POSTS
+    if not 0 <= max_posts <= MAX_POSTS:
+        return None, "帖数需在 0~%d 之间（0 = 禁止发帖）" % MAX_POSTS
     if not 60 <= window_seconds <= MAX_WINDOW_SECONDS:
         return None, "时间窗需在 1 分钟 ~ 90 天之间"
     return (

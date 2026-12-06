@@ -168,8 +168,14 @@ def login():
             return render_template("login.html", username=username, next=_next_target())
 
         if not user.is_active:
-            flash("账号尚未激活，请联系站主", "error")
-            return render_template("login.html", username=username, next=_next_target())
+            # 定时封禁到期：登录时自动解封
+            if user.banned_until and utcnow() >= user.banned_until:
+                user.is_active = True
+                user.banned_until = None
+                db.session.commit()
+            else:
+                flash("账号尚未激活，请联系站主", "error")
+                return render_template("login.html", username=username, next=_next_target())
 
         clear_login_failures(username)
         session["pending_next"] = safe_next_url(_next_target())
@@ -639,3 +645,27 @@ def register():
                     flash("邮件发送失败，请稍后再试", "error")
         return redirect(url_for("auth.register"))
     return render_template("register.html", intro=register_intro())
+
+
+# --------------------------------------------------------------------------- #
+# 注销自己的账号
+# --------------------------------------------------------------------------- #
+
+@bp.route("/settings/delete", methods=["GET", "POST"])
+@login_required
+def delete_account():
+    from .models import soft_delete_user
+
+    if current_user.is_owner or current_user.is_official:
+        abort(403)
+    if request.method == "POST":
+        if not current_user.check_password(request.form.get("password", "")):
+            flash("密码不正确", "error")
+        else:
+            user = current_user._get_current_object()
+            soft_delete_user(user)
+            db.session.commit()
+            logout_user()
+            session.clear()
+            return redirect(url_for("auth.login"))
+    return render_template("settings_delete.html")

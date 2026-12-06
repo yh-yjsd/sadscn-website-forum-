@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}注销账号 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<h1>注销账号</h1>
+
+<div class="card">
+  <p>注销后：</p>
+  <ul>
+    <li>账号立即无法登录，无法找回；</li>
+    <li>邮箱、两步验证密钥、头像会被清除；</li>
+    <li>你发过的主题与回复保留，作者显示为「已注销用户」。</li>
+  </ul>
+  <p class="hint">此操作不可撤销。</p>
+</div>
+
+<form method="post" class="card" style="max-width:520px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-row">
+    <label for="password">当前密码（确认是本人）</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-ghost" type="submit" data-confirm="确认注销该账号？此操作不可撤销。">确认注销</button>
+    <a class="btn btn-ghost" href="{{ url_for('auth.profile') }}">取消</a>
+  </div>
+</form>
+{% endblock %}

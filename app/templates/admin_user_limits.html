@@ -76,7 +76,7 @@
 
     <div class="form-row">
       <label for="max_posts">最多发几帖</label>
-      <input id="max_posts" type="number" name="max_posts" min="1" max="{{ max_posts }}" value="3" required>
+      <input id="max_posts" type="number" name="max_posts" min="0" max="{{ max_posts }}" value="3" required>
       <p class="hint">主题 + 回复合计，1 ~ {{ max_posts }} 帖。</p>
     </div>
 

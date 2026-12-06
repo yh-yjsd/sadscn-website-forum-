@@ -9,7 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import Config
 from .crypto import key_check_valid, key_check_value
 from .extensions import csrf, db, login_manager
-from .models import Meta, Notification, Report
+from .models import Meta, Notification, Report, User, utcnow
 
 __all__ = ["create_app", "db"]
 
@@ -127,6 +127,16 @@ def load_user(user_id):
 def _register_hooks(app):
     @app.before_request
     def login_wall():
+        # 定时封禁到期：即使访问的是登录页也要先解封
+        if (
+            current_user.is_authenticated
+            and not current_user.is_active
+            and current_user.banned_until
+            and utcnow() >= current_user.banned_until
+        ):
+            current_user.is_active = True
+            current_user.banned_until = None
+            db.session.commit()
         endpoint = request.endpoint
         if endpoint in OPEN_ENDPOINTS or endpoint is None:
             return None
@@ -138,10 +148,15 @@ def _register_hooks(app):
                 url_for("auth.login", next=request.full_path if request.query_string else request.path)
             )
         if not current_user.is_active:
-            # 已封禁账号的既有会话立即失效
-            logout_user()
-            session.clear()
-            return redirect(url_for("auth.login"))
+            # 定时封禁到期自动解封
+            if current_user.banned_until and utcnow() >= current_user.banned_until:
+                current_user.is_active = True
+                current_user.banned_until = None
+                db.session.commit()
+            else:
+                logout_user()
+                session.clear()
+                return redirect(url_for("auth.login"))
         if current_user.must_change_password:
             if endpoint not in ALWAYS_ALLOWED | {"auth.change_password"}:
                 return redirect(url_for("auth.change_password"))
@@ -284,6 +299,13 @@ def _ensure_schema():
         text("CREATE INDEX IF NOT EXISTS idx_posts_author_time ON posts(author_id, created_at)")
     )
     # 站点官方号标记（权限同贡献者，发帖不限量，站主不可管辖）
+    for name, ddl in (
+        ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("deleted_at", "DATETIME"),
+        ("banned_until", "DATETIME"),
+    ):
+        if name not in columns:
+            db.session.execute(text("ALTER TABLE users ADD COLUMN %s %s" % (name, ddl)))
     if "is_official" not in columns:
         db.session.execute(
             text("ALTER TABLE users ADD COLUMN is_official BOOLEAN NOT NULL DEFAULT 0")

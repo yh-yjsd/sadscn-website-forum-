@@ -34,11 +34,15 @@ REPORT_STATUS_LABELS = {"pending": "待处理", "resolved": "已处理", "dismis
 # 帖子协议：None/空 = 跟随站点默认（页脚声明）
 LICENSE_OPTIONS = {
     "default": "跟随站点默认（CC BY-NC-SA 4.0）",
+    "cc-by": "CC BY 4.0",
+    "cc-by-sa": "CC BY-SA 4.0",
     "cc-by-nc-sa": "CC BY-NC-SA 4.0",
     "cc-by-nc-nd": "CC BY-NC-ND 4.0",
     "arr": "保留所有权利（转载请先联系作者）",
 }
 LICENSE_LINKS = {
+    "cc-by": "https://creativecommons.org/licenses/by/4.0/deed.zh-hans",
+    "cc-by-sa": "https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans",
     "cc-by-nc-sa": "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans",
     "cc-by-nc-nd": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans",
 }
@@ -95,6 +99,11 @@ class User(UserMixin, db.Model):
     is_official = db.Column(
         db.Boolean, nullable=False, default=False, server_default="0", index=True
     )
+    # 已注销（保留内容，账号不可再用）
+    is_deleted = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+    deleted_at = db.Column(db.DateTime)
+    # 定时封禁到期时间；NULL 且 is_active=False 表示永久封禁/未激活
+    banned_until = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
     def set_password(self, raw):
@@ -129,6 +138,8 @@ class User(UserMixin, db.Model):
     @property
     def display_name(self):
         """界面上正常只显示昵称；未设昵称时回退到用户名。"""
+        if self.is_deleted:
+            return "已注销用户"
         return self.nickname or self.username
 
     @property
@@ -143,6 +154,8 @@ class User(UserMixin, db.Model):
 
     @property
     def role_label(self):
+        if self.is_deleted:
+            return "已注销"
         if self.is_official:
             return "官方号"
         if self.is_test_account:
@@ -426,6 +439,19 @@ class PostLimit(db.Model):
 
     board = db.relationship("Board")
     user = db.relationship("User", foreign_keys=[user_id])
+
+
+def soft_delete_user(user):
+    """注销账号：停止登录、清掉敏感信息，保留用户名与历史内容（显示为已注销用户）。"""
+    user.is_active = False
+    user.is_deleted = True
+    user.deleted_at = utcnow()
+    user.email = None
+    user.email_bidx = None
+    user.totp_secret = None
+    user.avatar_att_id = None
+    RecoveryCode.query.filter_by(user_id=user.id).delete()
+    return user
 
 
 class BoardLimit(db.Model):

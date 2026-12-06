@@ -923,12 +923,19 @@ def main():
     )
     check("删除版面规则", "已移除".encode() in response.data)
 
-    response = carol.post(
+    response = owner.post(
         "/admin/limits/%s" % erin_id,
-        {"board": "general", "max_posts": "0", "window_value": "1", "window_unit": "hour"},
+        {"board": "general", "max_posts": "-1", "window_value": "1", "window_unit": "hour"},
         follow_redirects=True,
     )
-    check("帖数 0 被拒绝", "帖数需在".encode() in response.data)
+    check("帖数负数被拒绝", "帖数需在".encode() in response.data)
+    owner.get("/admin/limits/%s" % erin_id)
+    response = owner.post(
+        "/admin/limits/%s" % erin_id,
+        {"board": "general", "max_posts": "0", "window_value": "1", "window_unit": "hour", "is_enabled": "1"},
+        follow_redirects=True,
+    )
+    check("帖数 0 可保存（禁止发帖）", "已保存".encode() in response.data)
     response = carol.post(
         "/admin/limits/%s" % erin_id,
         {"board": "general", "max_posts": "3", "window_value": "400", "window_unit": "day"},
@@ -1308,6 +1315,51 @@ def main():
             "官方号头衔已保存",
             db.session.get(User, official_id).title == "官方公告",
         )
+
+    # ---------- 协议选项 / 定时封禁 / 注销 ----------
+    page = alice.get("/topic/new").data
+    check("协议选项含 CC BY 4.0", "CC BY 4.0".encode() in page)
+    check("协议选项含 CC BY-SA 4.0", "CC BY-SA 4.0".encode() in page)
+
+    with app.app_context():
+        erin_row = User.find_by_username("erin")
+        erin_id2 = erin_row.id
+    response = owner.post(
+        "/admin/users/%s/ban" % erin_id2, {"duration": "1"}, follow_redirects=True
+    )
+    check("可定时封禁（1 小时）", "封禁 1 小时".encode() in response.data)
+    with app.app_context():
+        row = db.session.get(User, erin_id2)
+        check("定时封禁写入到期时间", row.banned_until is not None and not row.is_active)
+        row.banned_until = utcnow().replace(year=2000)
+        db.session.commit()
+    login(erin, "erin", NEW_PW)
+    check("到期后自动解封", erin.get("/").status_code == 200)
+
+    response = owner.post(
+        "/admin/users/%s/delete" % erin_id2, {}, follow_redirects=True
+    )
+    check("站主可注销账号", "已注销".encode() in response.data)
+    with app.app_context():
+        row = db.session.get(User, erin_id2)
+        check("注销后状态与展示名", row.is_deleted and row.display_name == "已注销用户")
+        check("注销清除邮箱与 2FA", row.email is None and row.totp_secret is None)
+
+    temp = create_user(owner, "delme", "member")
+    delme = Client()
+    first_login(delme, "delme", temp)
+    delme.get("/settings/delete")
+    response = delme.post(
+        "/settings/delete", {"password": "wrong-password"}, follow_redirects=True
+    )
+    check("自助注销需校验密码", "密码不正确".encode() in response.data)
+    delme.get("/settings/delete")
+    response = delme.post(
+        "/settings/delete", {"password": NEW_PW}, follow_redirects=False
+    )
+    check("自助注销成功并退出", response.status_code == 302, response.status_code)
+    with app.app_context():
+        check("自助注销后不可登录", User.find_by_username("delme").is_active is False)
 
     # ---------- 登录限速 ----------
     attacker = Client()

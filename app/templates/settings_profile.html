@@ -108,6 +108,14 @@
   </div>
 </form>
 
+{% if not current_user.is_owner and not current_user.is_official %}
+<div class="card">
+  <h2>注销账号</h2>
+  <p class="hint">注销后账号立即无法登录，邮箱、2FA、头像会被清除；你发过的帖子会保留并显示为「已注销用户」。此操作不可撤销。</p>
+  <a class="btn btn-ghost" href="{{ url_for('auth.delete_account') }}">前往注销</a>
+</div>
+{% endif %}
+
 <div class="card">
   <h2>两步验证</h2>
   {% if current_user.needs_totp %}

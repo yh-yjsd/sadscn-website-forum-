@@ -27,7 +27,9 @@ def humanize_window(seconds):
 
 
 def describe(rule):
-    """"每 24 小时最多 3 帖" 这类可读描述。"""
+    """"每 24 小时最多 3 帖" 这类可读描述；0 帖表示该范围内禁止发帖。"""
+    if rule.max_posts == 0:
+        return "禁止发帖"
     return "每 %s最多 %d 帖" % (humanize_window(rule.window_seconds), rule.max_posts)
 
 
@@ -132,6 +134,8 @@ def block_message(state, action="发帖"):
     if state is None or state["remaining"] > 0:
         return None
     where = "全站" if state["global"] else "「%s」" % state["scope"]
+    if state["max_posts"] == 0:
+        return "你在%s被设置为「禁止发帖」，无法在这里发帖或回复" % where
     text = "你在%s的限额为「%s」，额度已用完（已发 %d 帖）" % (
         where,
         state["label"],
