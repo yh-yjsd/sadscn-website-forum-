@@ -44,6 +44,7 @@ def main():
             content=body,
             is_pinned=False,   # 只加精，不置顶
             is_digest=True,
+            license="cc-by",   # 公告统一 CC BY 4.0
             created_at=utcnow(),
             last_reply_at=utcnow(),
         )
