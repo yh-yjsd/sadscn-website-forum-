@@ -85,12 +85,16 @@
           {% endif %}
         </td>
         <td class="small hide-sm">
-          {% if user.totp_secret %}<span class="badge">已绑定</span>{% else %}<span class="badge badge-muted">未绑定</span>{% endif %}
-          {% if user.needs_totp %}<span class="small muted">强制</span>{% endif %}
+          <div class="stack">
+            {% if user.totp_secret %}<span class="badge">已绑定</span>{% else %}<span class="badge badge-muted">未绑定</span>{% endif %}
+            {% if user.needs_totp %}<span class="small muted">强制</span>{% endif %}
+          </div>
         </td>
         <td class="small">
-          {% if user.is_active %}<span class="badge">正常</span>{% else %}<span class="badge badge-danger">封禁/未激活</span>{% endif %}
-          {% if user.must_change_password %}<div class="muted hide-sm">待改密</div>{% endif %}
+          <div class="stack">
+            {% if user.is_active %}<span class="badge">正常</span>{% else %}<span class="badge badge-danger">封禁/未激活</span>{% endif %}
+            {% if user.must_change_password %}<span class="small muted">待改密</span>{% endif %}
+          </div>
         </td>
         <td>
           <div class="row" style="gap:6px">

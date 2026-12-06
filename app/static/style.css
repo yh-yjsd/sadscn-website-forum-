@@ -732,3 +732,8 @@ table.data tbody tr:hover { background: var(--surface-2); }
 details > summary { transition: color .15s ease; }
 details > summary:hover { color: var(--accent); }
 details[open] > summary { color: var(--accent); }
+
+/* ---------- 后台表格：状态列纵向堆叠、不换行 ---------- */
+.badge { white-space: nowrap; }
+.stack { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.stack > * { white-space: nowrap; }
