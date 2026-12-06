@@ -499,8 +499,16 @@ def main():
     )
     check("正常图片上传成功", response.status_code == 200, response.get_json())
     att_id = response.get_json()["id"]
-    served = alice.get("/attachment/%s" % att_id)
+    served = alice.get("/attachment/%s" % att_id, headers={"Referer": "http://localhost/topic/1"})
     check("附件鉴权输出内容正确", served.status_code == 200 and served.data == png)
+    check("直接打开附件（无 Referer）→ 403", alice.get("/attachment/%s" % att_id).status_code == 403)
+    check(
+        "外站引用附件 → 403",
+        alice.get(
+            "/attachment/%s" % att_id,
+            headers={"Referer": "https://evil.example/page"},
+        ).status_code == 403,
+    )
 
     upload_dir = app.config["UPLOAD_DIR"]
     stored_files = [p for p in upload_dir.iterdir() if p.is_file()]
