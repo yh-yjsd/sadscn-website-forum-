@@ -67,6 +67,20 @@ def _valid_password(password):
     return isinstance(password, str) and PASSWORD_MIN <= len(password) <= PASSWORD_MAX
 
 
+def sync_official_password(raw_password):
+    """站主改密时，把同一个明文密码同步给站点官方号（保持「密码同站主」）。
+
+    只在改密者是站主时生效；返回是否发生了同步。
+    """
+    if not current_user.is_authenticated or not current_user.is_owner:
+        return False
+    official = User.query.filter_by(is_official=True).first()
+    if official is None:
+        return False
+    official.set_password(raw_password)
+    return True
+
+
 def _issue_email_token(user, purpose, ttl):
     """作废同类旧 token，签发一次性新 token（库里只存 SHA-256）。"""
     EmailToken.query.filter_by(user_id=user.id, purpose=purpose, used_at=None).update(
@@ -342,8 +356,12 @@ def change_password():
         else:
             current_user.set_password(new)
             current_user.must_change_password = False
+            synced = sync_official_password(new)
             db.session.commit()
-            current_app.logger.info("password_changed uid=%s forced=%s", current_user.id, forced)
+            current_app.logger.info(
+                "password_changed uid=%s forced=%s official_synced=%s",
+                current_user.id, forced, synced,
+            )
             flash("密码已更新", "success")
             if current_user.needs_totp and not current_user.totp_secret:
                 return redirect(url_for("auth.setup_2fa"))

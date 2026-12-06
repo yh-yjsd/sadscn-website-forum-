@@ -417,9 +417,76 @@ def reset_password(uid):
     temp_password = secrets.token_urlsafe(9)
     user.set_password(temp_password)
     user.must_change_password = True
+    synced = False
+    if user.is_owner:
+        # 站主重置自己的密码时，官方号同步成同一个临时密码
+        from .auth import sync_official_password
+
+        synced = sync_official_password(temp_password)
     db.session.commit()
-    current_app.logger.info("password_reset_by_owner id=%s operator=%s", uid, current_user.id)
+    current_app.logger.info(
+        "password_reset_by_owner id=%s operator=%s official_synced=%s",
+        uid, current_user.id, synced,
+    )
     flash("已重置密码。临时密码（仅显示一次，首登强制改密）：%s" % temp_password, "success")
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/identity", methods=["POST"])
+@login_required
+@owner_required
+def set_identity(uid):
+    """站主直接改任意账号的用户名 / 昵称 / 邮箱，不消耗改名额度。"""
+    user = _user_or_404(uid)
+    username = (request.form.get("username") or "").strip()
+    nickname = (request.form.get("nickname") or "").strip()
+    email = (request.form.get("email") or "").strip()
+
+    if not valid_username(username):
+        flash("用户名只能用英文字母、数字和连字符（2~32 位，首尾须为字母或数字）", "error")
+        return redirect(url_for("admin.users"))
+    if nickname and not valid_nickname(nickname):
+        flash("昵称可用中文、字母、数字、下划线和连字符（2~20 位，不能有空格）", "error")
+        return redirect(url_for("admin.users"))
+    if email and not EMAIL_RE.fullmatch(email):
+        flash("邮箱格式不正确", "error")
+        return redirect(url_for("admin.users"))
+
+    taken = User.find_by_username(username) or User.find_by_nickname(username)
+    if taken is not None and taken.id != user.id:
+        flash("用户名已被占用（昵称与用户名互斥）", "error")
+        return redirect(url_for("admin.users"))
+    if nickname:
+        taken = User.find_by_nickname(nickname) or User.find_by_username(nickname)
+        if taken is not None and taken.id != user.id:
+            flash("昵称已被占用（昵称与用户名互斥）", "error")
+            return redirect(url_for("admin.users"))
+    if email:
+        taken = User.find_by_email(email)
+        if taken is not None and taken.id != user.id:
+            flash("邮箱已被其他账号使用", "error")
+            return redirect(url_for("admin.users"))
+
+    old = (user.username, user.nickname, user.email)
+    user.username = username
+    user.username_bidx = blind_index(username)
+    user.nickname = nickname or None
+    user.nickname_bidx = blind_index(nickname) if nickname else None
+    user.email = email or None
+    user.email_bidx = blind_index(email) if email else None
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash("保存失败：用户名/昵称/邮箱与现有账号冲突", "error")
+        return redirect(url_for("admin.users"))
+    current_app.logger.info(
+        "identity_updated id=%s operator=%s changed=%s",
+        uid,
+        current_user.id,
+        old != (username, nickname or None, email or None),
+    )
+    flash("已更新该账号的名称与邮箱（不消耗改名额度）", "success")
     return redirect(url_for("admin.users"))
 
 

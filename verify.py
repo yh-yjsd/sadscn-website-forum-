@@ -1127,6 +1127,56 @@ def main():
     check("站主不能封禁官方号", owner.post("/admin/users/%s/ban" % official_id, {}).status_code == 403)
     check("站主不能给官方号设限", owner.get("/admin/limits/%s" % official_id).status_code == 403)
 
+    # ---------- 站主改密 → 官方号密码同步 ----------
+    owner.get("/settings/password")
+    response = owner.post(
+        "/settings/password",
+        {"old_password": NEW_PW, "new_password": "OwnerPass#2027", "confirm": "OwnerPass#2027"},
+        follow_redirects=True,
+    )
+    check("站主可以改自己的密码", "密码已更新".encode() in response.data)
+    with app.app_context():
+        synced = User.query.filter_by(is_official=True).first()
+        check("官方号密码随站主同步", synced.check_password("OwnerPass#2027"))
+    owner.get("/settings/password")
+    owner.post(
+        "/settings/password",
+        {"old_password": "OwnerPass#2027", "new_password": NEW_PW, "confirm": NEW_PW},
+    )
+
+    # ---------- 站主直接改任意账号名称 / 邮箱（不占额度） ----------
+    with app.app_context():
+        alice_row = User.find_by_username("alice")
+        alice_uid = alice_row.id
+        before_changes = NameChange.query.filter_by(user_id=alice_uid).count()
+    owner.get("/admin/users")
+    response = owner.post(
+        "/admin/users/%s/identity" % alice_uid,
+        {"username": "alice", "nickname": "爱丽丝", "email": "alice@example.com"},
+        follow_redirects=True,
+    )
+    check("站主可改他人昵称与邮箱", "已更新该账号".encode() in response.data)
+    with app.app_context():
+        row = db.session.get(User, alice_uid)
+        check("昵称已生效", row.nickname == "爱丽丝", row.nickname)
+        check("邮箱已生效", row.email == "alice@example.com", row.email)
+        check(
+            "站主改名不消耗用户额度",
+            NameChange.query.filter_by(user_id=alice_uid).count() == before_changes,
+        )
+    response = owner.post(
+        "/admin/users/%s/identity" % alice_uid,
+        {"username": "中文名", "nickname": "", "email": ""},
+        follow_redirects=True,
+    )
+    check("站主改名称同样走格式校验", "用户名只能用".encode() in response.data)
+    response = owner.post(
+        "/admin/users/%s/identity" % alice_uid,
+        {"username": "alice", "nickname": "爱丽丝", "email": "bob@example.com"},
+        follow_redirects=True,
+    )
+    check("站主改邮箱也要查重", "邮箱已被其他账号使用".encode() in response.data)
+
     # ---------- 登录限速 ----------
     attacker = Client()
     attacker.get("/login")
