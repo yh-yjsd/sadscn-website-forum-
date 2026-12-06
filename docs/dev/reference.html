@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>参考手册 · 豆浆论坛开发者文档</title>
-<meta name="description" content="豆浆论坛参考手册：18 张表的数据模型、页面 / JSON / 后台路由总表、代码内常量、模板与脚本清单、错误页与状态码；内容以仓库代码为准。">
+<meta name="description" content="豆浆论坛参考手册：19 张表的数据模型、页面 / JSON / 后台路由总表、排序与热度算法、代码内常量、模板与脚本清单、错误页与状态码；内容以仓库代码为准。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -34,11 +34,12 @@
     <nav class="toc">
       <strong>本页目录</strong>
       <ol>
-        <li><a href="#model">数据模型（18 张表）</a></li>
+        <li><a href="#model">数据模型（19 张表）</a></li>
         <li><a href="#encrypted">加密列与盲索引</a></li>
         <li><a href="#syntax">正文语法</a></li>
         <li><a href="#pages">页面路由</a></li>
         <li><a href="#api">JSON 接口</a></li>
+        <li><a href="#ranking">排序与热度</a></li>
         <li><a href="#admin">管理后台路由</a></li>
         <li><a href="#constants">代码内常量</a></li>
         <li><a href="#templates">模板与脚本清单</a></li>
@@ -46,8 +47,8 @@
       </ol>
     </nav>
 
-    <h2 id="model">数据模型（18 张表）</h2>
-    <p>全部定义在 <code>app/models.py</code>。启动时 <code>db.create_all()</code> 建缺失的表，<code>_ensure_schema()</code> 只做 <code>ALTER TABLE ADD COLUMN</code> 与 <code>CREATE INDEX IF NOT EXISTS</code> 的增量迁移，不重建表、不改已有数据。本轮新增的 <code>topic_visibility_users</code> 表由 <code>create_all()</code> 自动建；老库的 <code>boards.min_role</code>、<code>topics.license</code>、<code>topics.visibility</code> 由 <code>_ensure_schema()</code> 用 <code>ALTER TABLE ADD COLUMN</code> 补齐（默认值分别为 <code>member</code>、NULL、<code>public</code>）。SQLite 每条连接都开启 <code>foreign_keys=ON</code> 与 <code>journal_mode=WAL</code>。</p>
+    <h2 id="model">数据模型（19 张表）</h2>
+    <p>全部定义在 <code>app/models.py</code>。启动时 <code>db.create_all()</code> 建缺失的表，<code>_ensure_schema()</code> 只做 <code>ALTER TABLE ADD COLUMN</code> 与 <code>CREATE INDEX IF NOT EXISTS</code> 的增量迁移，不重建表、不改已有数据。本轮新增的 <code>topic_visibility_users</code> 与 <code>topic_likes</code> 表由 <code>create_all()</code> 自动建；老库的 <code>boards.min_role</code>、<code>topics.license</code>、<code>topics.visibility</code> 由 <code>_ensure_schema()</code> 用 <code>ALTER TABLE ADD COLUMN</code> 补齐（默认值分别为 <code>member</code>、NULL、<code>public</code>）。SQLite 每条连接都开启 <code>foreign_keys=ON</code> 与 <code>journal_mode=WAL</code>。</p>
     <table>
       <thead><tr><th>表</th><th>用途</th><th>关键列 / 索引与唯一约束</th></tr></thead>
       <tbody>
@@ -57,7 +58,8 @@
         <tr><td><code>topics</code></td><td>主题（正文即 1 楼）</td><td><code>board_id</code>、<code>author_id</code>、<code>title_enc</code>、<code>content_enc</code>、<code>reply_count</code>、<code>is_pinned</code>/<code>is_digest</code>/<code>is_deleted</code>、<code>license</code>（帖子协议，NULL=跟随站点默认，见 <code>LICENSE_OPTIONS</code>）、<code>visibility</code>（public/private/allow/deny，默认 public）、<code>last_reply_at</code>；<code>idx_topics_list</code>、<code>idx_topics_author_time</code></td></tr>
         <tr><td><code>topic_visibility_users</code></td><td>主题可见性名单（指定可见 / 对部分人隐藏）</td><td><code>topic_id</code>、<code>user_id</code>、<code>kind</code>（allow/deny）；<code>ux_topic_visibility_user</code>（<code>topic_id, user_id</code> 唯一）、<code>idx_topic_visibility_topic</code>（<code>topic_id, kind</code>）</td></tr>
         <tr><td><code>posts</code></td><td>回复楼层</td><td><code>topic_id</code>+<code>floor</code> 唯一（<code>ux_posts_topic_floor</code>）、<code>author_id</code>、<code>content_enc</code>、<code>is_deleted</code>；<code>idx_posts_topic</code>、<code>idx_posts_author_time</code></td></tr>
-        <tr><td><code>likes</code></td><td>点赞</td><td><code>(user_id, post_id)</code> 复合主键</td></tr>
+        <tr><td><code>likes</code></td><td>回复点赞</td><td><code>(user_id, post_id)</code> 复合主键</td></tr>
+        <tr><td><code>topic_likes</code></td><td>主题点赞（计数参与热度排序）</td><td><code>(user_id, topic_id)</code> 复合主键；同一用户对同一主题最多一条</td></tr>
         <tr><td><code>favorites</code></td><td>收藏</td><td><code>(user_id, topic_id)</code> 复合主键</td></tr>
         <tr><td><code>drafts</code></td><td>草稿（仅本人可见）</td><td><code>user_id</code>、<code>board_id</code>、<code>title_enc</code>、<code>content_enc</code>、<code>updated_at</code>；<code>idx_drafts_user</code></td></tr>
         <tr><td><code>attachments</code></td><td>附件元数据（文件本体加密存盘）</td><td><code>uploader_id</code>、<code>topic_id</code>、<code>orig_name_enc</code>、<code>stored_name</code>（随机名，唯一）、<code>mime</code>、<code>size</code>、<code>kind</code>（image/file/avatar/site_bg/profile_bg）</td></tr>
@@ -102,6 +104,7 @@
         <tr><td>![说明](图片地址){align=right}</td><td>图片靠右</td><td>清洗后包成 span.img-align-right</td></tr>
         <tr><td>[[card:N]]</td><td>在正文该位置内嵌编号为 N 的代码卡片</td><td>每帖最多 7 个，超出时发帖 / 编辑保存报错；渲染为服务端生成的沙箱 iframe</td></tr>
         <tr><td>[[card:N]]（卡片不存在或已下架）</td><td>显示占位</td><td>输出「[代码卡片不可用]」</td></tr>
+        <tr><td>[文件名](/attachment/编号)</td><td>附件下载链接</td><td>「插入附件」上传成功后按光标位置插入；就是普通 Markdown 链接，可改显示文字、移到正文任意位置、放多个；<code>kind=file</code> 的响应带 <code>Content-Disposition: attachment</code>，不在浏览器内联执行</td></tr>
       </tbody>
     </table>
     <p><strong>卡片去重：</strong>主题页会汇总主题正文与当前页每条回复中的 <code>inline_card_ids()</code>（即所有 <code>[[card:N]]</code> 的 N），查询卡片列表时跳过这些 id；因此正文内嵌过的卡片不会在主题底部重复展示，未内嵌的卡片仍按原有位置展示。</p>
@@ -111,8 +114,8 @@
     <table>
       <thead><tr><th>路径</th><th>方法</th><th>说明</th><th>权限</th></tr></thead>
       <tbody>
-        <tr><td><code>/</code></td><td>GET</td><td>首页：版块入口、最新主题、统计</td><td>登录</td></tr>
-        <tr><td><code>/b/&lt;slug&gt;</code></td><td>GET</td><td>版块主题列表（分页）；低于版块 <code>min_role</code> 或版块不存在都返回 404</td><td>登录</td></tr>
+        <tr><td><code>/</code></td><td>GET</td><td>首页：版块入口、最新主题（<code>?sort=time|hot</code>，默认 time，非法值回落 time）、统计</td><td>登录</td></tr>
+        <tr><td><code>/b/&lt;slug&gt;</code></td><td>GET</td><td>版块主题列表（分页，<code>?sort=time|hot</code>）；低于版块 <code>min_role</code> 或版块不存在都返回 404</td><td>登录</td></tr>
         <tr><td><code>/topic/&lt;tid&gt;</code></td><td>GET</td><td>主题正文与楼层；版块门槛与主题可见性任一不满足都返回 404</td><td>登录</td></tr>
         <tr><td><code>/topic/new</code></td><td>GET/POST</td><td>发主题（校验发帖间隔与限额）；只能选有权访问的版块，可选可见性与帖子协议</td><td>登录</td></tr>
         <tr><td><code>/topic/&lt;tid&gt;/reply</code></td><td>POST</td><td>回帖（楼层号在事务内取 max+1）</td><td>登录</td></tr>
@@ -130,7 +133,7 @@
         <tr><td><code>/user/&lt;uid&gt;</code></td><td>GET</td><td>个人主页：近期主题与回复</td><td>登录</td></tr>
         <tr><td><code>/about</code></td><td>GET</td><td>使用指南（渲染 <code>docs/使用指南.md</code>）；<strong>未登录 302 跳转到公开文档站</strong> <code>DOCS_URL</code>（默认 <code>https://docs90.sadscn.com</code>）</td><td>公开（未登录 302）</td></tr>
         <tr><td><code>/sandbox/&lt;cid&gt;</code></td><td>GET</td><td>代码卡片沙箱（CSP + iframe）</td><td>登录</td></tr>
-        <tr><td><code>/attachment/&lt;aid&gt;</code></td><td>GET</td><td>鉴权后解密输出附件，带 <code>nosniff</code>；<strong>防盗链</strong>：Referer 缺失或主机名与 <code>request.host</code> 不一致一律 404</td><td>登录</td></tr>
+        <tr><td><code>/attachment/&lt;aid&gt;</code></td><td>GET</td><td>鉴权后解密输出附件，带 <code>nosniff</code>；<code>kind=file</code> 按下载返回（<code>Content-Disposition: attachment</code>），其余内联；<strong>防盗链</strong>：Referer 缺失或主机名与 <code>request.host</code> 不一致一律 404</td><td>登录；附件所属主题需对当前用户可见</td></tr>
         <tr><td><code>/login</code></td><td>GET/POST</td><td>账号密码登录，失败限速</td><td>公开</td></tr>
         <tr><td><code>/login/2fa</code></td><td>GET/POST</td><td>动态码 / 恢复码登录（半登录会话）</td><td>公开</td></tr>
         <tr><td><code>/register</code></td><td>GET/POST</td><td>注册说明页：站主可编辑的 Markdown 开号说明 + 邮箱框；邮箱框按账号状态发激活 / 重置邮件（同一 IP 每小时 5 次），不创建账号</td><td>公开（已登录访问 404）</td></tr>
@@ -149,14 +152,32 @@
     <table>
       <thead><tr><th>路径</th><th>方法</th><th>说明</th><th>权限</th></tr></thead>
       <tbody>
-        <tr><td><code>/api/post/&lt;pid&gt;/like</code></td><td>POST</td><td>点赞 / 取消点赞，返回 <code>liked</code> 与 <code>count</code></td><td>登录</td></tr>
-        <tr><td><code>/api/upload</code></td><td>POST</td><td>按 <code>purpose</code> 校验扩展名与大小，加密落盘；<code>purpose=avatar</code> 且带 <code>cropped=1</code> 时只缩放补方、不再二次裁切</td><td>登录</td></tr>
+        <tr><td><code>/api/post/&lt;pid&gt;/like</code></td><td>POST</td><td>回复点赞 / 取消点赞，返回 <code>liked</code> 与 <code>count</code></td><td>登录</td></tr>
+        <tr><td><code>/api/topic/&lt;tid&gt;/like</code></td><td>POST</td><td>主题点赞 / 取消（<code>topic_likes</code> 幂等切换），返回 <code>liked</code> 与 <code>count</code>；计数计入热度</td><td>登录；主题需可见，否则 404</td></tr>
+        <tr><td><code>/api/upload</code></td><td>POST</td><td>按 <code>purpose</code> 校验扩展名与大小，加密落盘；<code>purpose=file</code> 不限扩展名（含无扩展名），单文件 ≤20MB，<code>kind=file</code> 按下载返回；<code>purpose=avatar</code> 且带 <code>cropped=1</code> 时只缩放补方、不再二次裁切</td><td>登录</td></tr>
         <tr><td><code>/api/draft</code></td><td>POST</td><td>保存草稿（空草稿不落库）</td><td>登录（仅本人草稿）</td></tr>
         <tr><td><code>/api/codecard</code></td><td>POST</td><td>创建代码卡片，受角色、频率与 50KB 限制</td><td>登录（≥ CODECARD_MIN_ROLE）</td></tr>
         <tr><td><code>/api/notifications/unread</code></td><td>GET</td><td>未读数；管理岗额外返回待处理举报数</td><td>登录</td></tr>
         <tr><td><code>/api/notifications/read</code></td><td>POST</td><td>按 id 列表或 <code>all</code> 标记已读</td><td>登录</td></tr>
       </tbody>
     </table>
+    <h2 id="ranking">排序与热度</h2>
+    <p>首页「最新主题」与版块列表共用 <code>app/forum.py</code> 的 <code>_sort_arg()</code> / <code>_sorted()</code>：读取 <code>?sort=</code>，只接受 <code>time</code> / <code>hot</code>，其余（含缺省）一律回落到 <code>time</code>。</p>
+    <table>
+      <thead><tr><th>排序</th><th>ORDER BY</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>time</code>（默认）</td><td><code>Topic.is_pinned DESC, Topic.last_reply_at DESC</code></td><td>置顶优先，其余按最后回复时间倒序</td></tr>
+        <tr><td><code>hot</code></td><td><code>Topic.is_pinned DESC, _hot_order() DESC, Topic.last_reply_at DESC</code></td><td>置顶仍然最前；热度相同按最后回复时间兜底</td></tr>
+      </tbody>
+    </table>
+    <p><code>_hot_order()</code> 返回可直接 <code>order_by()</code> 的 SQL 表达式（SQLite 兼容），主题点赞用 <code>topic_likes</code> 的关联子查询计数：</p>
+    <pre><code>like_count = SELECT count(topic_likes.user_id) FROM topic_likes
+             WHERE topic_likes.topic_id = topics.id
+hot = (Topic.reply_count * 3)
+      + like_count * 4
+      + case((Topic.is_digest.is_(True), 25), else_=0)</code></pre>
+    <p>即 <strong>回复数 × 3 + 主题点赞数 × 4 + 精华 + 25</strong>。主题点赞由 <code>POST /api/topic/&lt;tid&gt;/like</code> 维护（<code>TopicLike</code> 复合主键去重，幂等切换），点赞后热度立即变化；<code>is_pinned</code> 是两种排序的最高优先级，保证置顶主题永远在最前。</p>
+
     <h2 id="admin">管理后台路由</h2>
     <p>蓝图前缀 <code>/admin</code>，入口 <code>/admin</code>。除账号管理（<code>owner_required</code>）外，其余由 <code>admin_required</code> 守卫；<strong>非管理岗访问统一返回 404</strong>，非站主访问账号管理同样 404，不暴露后台页面是否存在。站主账号行受写保护（这类写保护操作返回 403），不能被封禁、降级或重置。</p>
     <table>
@@ -215,7 +236,8 @@
         <tr><td><code>USERNAME_MIN~MAX</code> / <code>NICKNAME_MIN~MAX</code></td><td>2~32 / 2~20</td><td><code>app/names.py</code>；用户名与昵称长度</td></tr>
         <tr><td><code>MAX_POSTS</code> / <code>MAX_WINDOW_SECONDS</code></td><td>10000 / 90 天</td><td><code>app/limits.py</code>；发帖限额可设置的上限</td></tr>
         <tr><td>恢复码数量</td><td>10</td><td><code>app/auth.py</code>；每次绑定 2FA 生成 10 个一次性恢复码</td></tr>
-        <tr><td>上传规则 <code>RULES</code></td><td>post 5MB、file 20MB、avatar 2MB、site_bg/profile_bg 5MB</td><td><code>app/api.py</code>；按用途限制扩展名与大小</td></tr>
+        <tr><td>上传规则 <code>RULES</code></td><td>post 5MB（限 jpg/png/gif/webp）、file 20MB（<strong>不限扩展名</strong>，含无扩展名）、avatar 2MB、site_bg/profile_bg 5MB</td><td><code>app/api.py</code>；按用途限制扩展名与大小，<code>file</code> 的扩展名集合为 <code>None</code></td></tr>
+        <tr><td>热度权重</td><td>回复 ×3 / 主题点赞 ×4 / 精华 +25</td><td><code>app/forum.py::_hot_order()</code>；首页与版块 <code>?sort=hot</code> 的排序依据；<code>is_pinned</code> 永远最高优先级，同分按 <code>last_reply_at</code> 兜底</td></tr>
         <tr><td>头像输出尺寸</td><td>256 × 256</td><td><code>app/api.py</code>；带 <code>cropped=1</code>（前端已裁剪）时只等比缩放到 256 内并用白底补方，未裁剪时才居中裁成 256×256，统一转 JPEG 加密落盘</td></tr>
         <tr><td>代码卡片频率</td><td>5 次 / 60 秒</td><td><code>app/api.py</code>；单进程内存滑动窗口</td></tr>
         <tr><td>注册页邮件限速</td><td>5 次 / 3600 秒</td><td><code>app/auth.py</code>；同一 IP 每小时最多提交 5 次（<code>helpers.limiter</code> 单进程内存滑动窗口）</td></tr>
@@ -229,7 +251,7 @@
       <tbody>
         <tr><td><code>base.html</code> / <code>_macros.html</code></td><td>全站布局（顶栏、flash、页脚）/ 公共宏（头像、头衔、主题行、分页、卡片）</td></tr>
         <tr><td><code>index.html</code> / <code>board.html</code></td><td>首页（版块、最新主题、统计）/ 版块主题列表与分页</td></tr>
-        <tr><td><code>topic.html</code> / <code>new_topic.html</code> / <code>edit.html</code></td><td>主题正文与楼层 / 发帖表单（30 秒自动存草稿）/ 编辑主题与回复</td></tr>
+        <tr><td><code>topic.html</code> / <code>new_topic.html</code> / <code>edit.html</code></td><td>主题正文与楼层（标题下有主题点赞按钮、编辑器含图片 / 附件上传）/ 发帖表单（30 秒自动存草稿）/ 编辑主题与回复</td></tr>
         <tr><td><code>search.html</code> / <code>favorites.html</code> / <code>drafts.html</code></td><td>搜索结果 / 收藏列表 / 草稿箱</td></tr>
         <tr><td><code>notifications.html</code> / <code>about.html</code></td><td>通知列表与全部已读 / 使用指南（渲染 Markdown）</td></tr>
         <tr><td><code>user.html</code></td><td>个人主页：近期主题与回复、背景图</td></tr>
@@ -254,7 +276,7 @@
         <tr><td><code>bootstrap.py</code></td><td>可选：把本地 <code>.deps/</code> 加入 <code>sys.path</code>，目录不存在时无副作用</td></tr>
         <tr><td><code>rotate_keys.py</code></td><td>密钥轮换：全量重加密 + 盲索引重建 + 上传文件重加密</td></tr>
         <tr><td><code>reset_2fa.py</code></td><td>站主 2FA 应急重置，操作写入 <code>audit.log</code></td></tr>
-        <tr><td><code>verify.py</code> / <code>verify_ops.py</code></td><td>端到端验收（306 项，独立 <code>verify-out/</code>）/ 运维验收（10 项）</td></tr>
+        <tr><td><code>verify.py</code> / <code>verify_ops.py</code></td><td>端到端验收（320 项，独立 <code>verify-out/</code>）/ 运维验收（10 项）</td></tr>
       </tbody>
     </table>
     <h2 id="errors">错误页与状态码</h2>
@@ -262,9 +284,9 @@
     <table>
       <thead><tr><th>状态码</th><th>触发条件</th></tr></thead>
       <tbody>
-        <tr><td>400 请求无效</td><td>表单或 JSON 校验失败：举报参数非法、上传用途/扩展名不对、代码卡片内容为空、请求体不是 JSON 对象</td></tr>
+        <tr><td>400 请求无效</td><td>表单或 JSON 校验失败：举报参数非法、上传用途非法、图片 / 头像 / 背景用途的扩展名不符（<code>purpose=file</code> 不限扩展名）、代码卡片内容为空、请求体不是 JSON 对象</td></tr>
         <tr><td>403 没有权限</td><td>非作者编辑或删除内容、非管理岗绑定 2FA、站主账号写保护（对站主被封禁 / 降级 / 重置 2FA 等）、对官方号执行封禁 / 降级 / 重置 / 设限等管理动作</td></tr>
-        <tr><td>404 页面不存在</td><td>主题 / 回复 / 附件 / 卡片 / 用户不存在，内容已软删除，代码卡片已下架，指南 Markdown 缺失，已登录用户访问 <code>/register</code>；角色低于版块 <code>min_role</code>、主题可见性不满足（私密 / 在 deny 名单 / 不在 allow 名单）；<strong>非管理岗访问后台</strong>、非站主进入账号管理；附件 Referer 缺失或来自外站</td></tr>
+        <tr><td>404 页面不存在</td><td>主题 / 回复 / 附件 / 卡片 / 用户不存在，内容已软删除，代码卡片已下架，指南 Markdown 缺失，已登录用户访问 <code>/register</code>；角色低于版块 <code>min_role</code>、主题可见性不满足（私密 / 在 deny 名单 / 不在 allow 名单）；<strong>非管理岗访问后台</strong>、非站主进入账号管理；附件所属主题不可见或已删除、附件 Referer 缺失或来自外站</td></tr>
         <tr><td>413 文件过大</td><td>请求体超过 22MB，或上传超过用途上限（图片 5MB、文件 20MB、头像 2MB），或代码卡片超过 50KB</td></tr>
         <tr><td>429 操作过于频繁</td><td>登录锁定、动态码锁定、代码卡片 5 次/分钟、举报超过每日 10 次、注册说明页同一 IP 每小时超过 5 次</td></tr>
         <tr><td>500 服务器错误</td><td>未捕获异常；附件解密失败（密钥不匹配 <code>InvalidTag</code>）也归入此页并记 <code>attachment_decrypt_failed</code></td></tr>

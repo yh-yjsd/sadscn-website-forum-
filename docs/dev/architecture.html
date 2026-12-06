@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>架构与实现要点 · 豆浆论坛开发者文档</title>
-<meta name="description" content="豆浆论坛架构详解：应用工厂与蓝图、登录墙与请求流水线、AES-256-GCM 字段加密与 HMAC 盲索引、启动密钥自检与在线轮换、权限模型、名称体系、发帖限额、Markdown 白名单、代码卡片沙箱、解密搜索与 SQLite 轻量迁移。">
+<meta name="description" content="豆浆论坛架构详解：应用工厂与蓝图、登录墙与请求流水线、AES-256-GCM 字段加密与 HMAC 盲索引、启动密钥自检与在线轮换、权限模型、列表排序与热度、主题点赞、附件上传与输出、名称体系、发帖限额、Markdown 白名单、代码卡片沙箱、解密搜索与 SQLite 轻量迁移。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -35,7 +35,7 @@
   <ol>
     <li><a href="#pipeline">请求流水线与登录墙</a> · <a href="#register">注册说明页与邮件分支</a> · <a href="#factory">应用工厂与蓝图</a> · <a href="#encryption">字段级加密</a></li>
     <li><a href="#bidx">HMAC 盲索引</a> · <a href="#keycheck">启动密钥自检</a> · <a href="#rotation">密钥轮换</a></li>
-    <li><a href="#permissions">权限模型</a> · <a href="#access">访问控制判定顺序与附件防盗链</a> · <a href="#names">名称体系</a> · <a href="#limits">发帖限额</a></li>
+    <li><a href="#permissions">权限模型</a> · <a href="#ranking">列表排序与热度</a> · <a href="#access">访问控制判定顺序与附件输出</a> · <a href="#names">名称体系</a> · <a href="#limits">发帖限额</a></li>
     <li><a href="#render">内容渲染与 XSS</a> · <a href="#sandbox">代码卡片沙箱</a></li>
     <li><a href="#floors">楼层、软删除与通知</a> · <a href="#search">解密搜索的取舍</a> · <a href="#migration">SQLite 轻量迁移</a></li>
   </ol>
@@ -74,7 +74,7 @@
 <tr><td><code>auth.py</code></td><td>登录退出、2FA、激活与找回、改密、改名、个人设置（头像/头衔/背景）、注册说明页</td><td>无</td></tr>
 <tr><td><code>forum.py</code></td><td>版块、主题、楼层、编辑、软删除、收藏、草稿、通知、搜索、<code>/about</code> 指南、个人主页、沙箱、举报</td><td>无</td></tr>
 <tr><td><code>admin.py</code></td><td>后台：举报处理、版块、置顶加精、头像重置、卡片下架、发帖限额、账号管理、注册页说明编辑</td><td><code>/admin</code></td></tr>
-<tr><td><code>api.py</code></td><td>JSON：点赞、上传、草稿、代码卡片、通知未读/已读</td><td><code>/api</code></td></tr>
+<tr><td><code>api.py</code></td><td>JSON：回复点赞 / 主题点赞、上传（含任意类型附件）、草稿、代码卡片、通知未读/已读</td><td><code>/api</code></td></tr>
 <tr><td><code>attachment.py</code></td><td>附件鉴权解密输出（inline/download、<code>nosniff</code>）</td><td>无</td></tr>
 </tbody></table>
 <p>模板侧由 <code>_register_template_helpers()</code> 注册过滤器 <code>markdown / excerpt / fmt_time / humanize / duration / is_hex_color</code>；上下文处理器注入 <code>unread_count</code>、<code>reports_pending</code>、<code>CODECARD_MIN_ROLE</code>、<code>REPORT_REASONS</code>，页头未读角标因此不必在视图里重复查询。</p>
@@ -161,7 +161,26 @@ python rotate_keys.py</code></pre>
 <li>数据层面的写保护与后台鉴权一致：<code>admin_required</code> / <code>owner_required</code> 对越权访问统一 <code>abort(404)</code>，不返回 403，避免暴露后台路由是否存在；只有「已进入后台、但对站主账号行或官方号执行被禁止的写操作」才返回 403。</li>
 </ul>
 
-<h2 id="access">访问控制判定顺序与附件防盗链</h2>
+<h2 id="ranking">列表排序与主题热度</h2>
+<p>列表排序集中在 <code>app/forum.py</code>：<code>_sort_arg()</code> 从 <code>?sort=</code> 取值，只认 <code>time</code> / <code>hot</code>，非法或缺省回落 <code>time</code>；<code>_sorted()</code> 统一以 <code>Topic.is_pinned.desc()</code> 开头，因此置顶在任何排序下都最前。</p>
+<pre><code>def _sorted(order_by_time, sort):
+    if sort == "hot":
+        return order_by_time.order_by(
+            Topic.is_pinned.desc(), _hot_order().desc(), Topic.last_reply_at.desc())
+    return order_by_time.order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())</code></pre>
+<p><code>_hot_order()</code> 是可直接用于 <code>order_by()</code> 的 SQL 表达式（SQLite 兼容）：</p>
+<pre><code>like_count = (SELECT count(topic_likes.user_id) FROM topic_likes
+              WHERE topic_likes.topic_id = topics.id)   # correlate(Topic) 的标量子查询
+hot = (Topic.reply_count * 3) + like_count * 4
+    + case((Topic.is_digest.is_(True), 25), else_=0)    # 回复×3 + 主题点赞×4 + 精华 +25</code></pre>
+<ul>
+<li><strong>置顶优先</strong>：两种排序都以 <code>is_pinned DESC</code> 开头，再分别按最后回复时间 / 热度排，置顶主题不会被热度挤下去；</li>
+<li><strong>同分兜底</strong>：热度相同时再按 <code>last_reply_at DESC</code>，列表顺序稳定；</li>
+<li><strong>主题点赞</strong>：<code>topic_likes</code> 以 <code>(user_id, topic_id)</code> 复合主键去重，<code>POST /api/topic/&lt;tid&gt;/like</code> 无记录则插入、有则删除（幂等切换），返回 <code>{liked, count}</code>；<code>_can_view_topic()</code> 不通过时 404。点赞数作为 <code>like_count</code> 直接参与热度，所以点赞后首页 / 版块的热度顺序立即变化；</li>
+<li><strong>页面入口</strong>：<code>index.html</code> 与 <code>board.html</code> 顶部渲染「按时间 / 按热度」链接（<code>?sort=time|hot</code>）；主题页标题下的 ♥ 按钮由 <code>main.js</code> 绑定 <code>data-topic-like</code>，成功后同步 <code>liked</code> 样式与计数。</li>
+</ul>
+
+<h2 id="access">访问控制判定顺序与附件输出</h2>
 <p>“能不能看到”不是一处判断，而是四层依次收窄；任何一层不通过，页面（或列表项）就不出现，直接访问一律 404。实现集中在 <code>app/helpers.py</code> 的 <code>can_access_board()</code> / <code>visible_to_query()</code> 与 <code>app/models.py</code> 的 <code>Topic.is_visible_to()</code>。</p>
 <pre><code>① 登录墙        before_request：未登录跳 /login；/about 例外，未登录 302 → DOCS_URL
 ② 版块门槛      can_access_board(board, user)：user.rank &gt;= ROLE_RANK[board.min_role]
@@ -176,9 +195,10 @@ python rotate_keys.py</code></pre>
 <li><strong>回复继承</strong>：<code>posts</code> 表没有独立可见性，回复的可见范围完全跟随所属主题；看不到主题就无法看到、也无法回复它的任何楼层。</li>
 <li><strong>名单规模</strong>：<code>topic_visibility_users</code> 以 <code>(topic_id, user_id)</code> 唯一，<code>kind</code> 区分 allow / deny；表单按「用户名或昵称」解析（<code>User.find_by_login()</code>），每个名单最多 <code>MAX_VISIBILITY_USERS = 20</code> 人，超限或名字解析失败在保存前就报错。</li>
 <li><strong>可见性展示</strong>：主题页徽标读 <code>VISIBILITY_OPTIONS</code>；名单本身只对作者与管理岗渲染，普通用户只看到「私密 / 对部分人隐藏」这类状态，不泄露名单内容。</li>
+<li><strong>主题级可见性</strong>同样保护附件：附件链接只出现在能查看该主题的页面里，主题被删除、或用户不满足版块门槛 / 主题可见性时附件不可用（直连返回 404）。</li>
 </ul>
-<h3>附件防盗链</h3>
-<p>上传文件加密落盘，<code>UPLOAD_DIR</code> 不做静态映射，唯一出口是 <code>/attachment/&lt;aid&gt;</code>（<code>app/attachment.py</code>）：先过登录墙与元数据查询，再做 Referer 校验，最后解密输出。</p>
+<h3>附件上传与输出</h3>
+<p>附件走 <code>POST /api/upload</code>（<code>purpose=file</code>）：<code>api.RULES["file"]</code> 是 <code>(None, 20 * 1024 * 1024, "file")</code>，即<strong>不限制扩展名</strong>（没有扩展名、可执行文件也接受）、单文件 ≤20MB，文件名里的扩展名只用于 <code>mimetypes.guess_type</code> 猜 <code>mime</code>，不参与安全判断；上传成功后前端在光标处插入 <code>[安全化文件名](/attachment/&lt;id&gt;)</code>。上传文件加密落盘，<code>UPLOAD_DIR</code> 不做静态映射，唯一出口是 <code>/attachment/&lt;aid&gt;</code>（<code>app/attachment.py</code>）：先过登录墙、主题可见性鉴权与元数据查询，再做 Referer 校验，最后解密输出。</p>
 <pre><code>referer = request.headers.get("Referer", "")
 ref_host = urlparse(referer).netloc if referer else ""
 if not ref_host or ref_host != request.host:
