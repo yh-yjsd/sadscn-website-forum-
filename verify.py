@@ -540,6 +540,41 @@ def main():
         "无 Referer 直接访问附件 → 404",
         alice.get("/attachment/%s" % att_id).status_code == 404,
     )
+    # ---------- 帖子附件（file purpose） ----------
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/api/upload",
+        {"purpose": "file"},
+        files={"file": (io.BytesIO(b"hello attachment"), "notes.txt")},
+    )
+    check("附件上传成功", response.status_code == 200, response.get_json())
+    file_id = response.get_json()["id"]
+    alice.get("/topic/new")
+    response = alice.post(
+        "/topic/new",
+        {
+            "board": "general",
+            "title": "附件测试帖",
+            "content": "[下载附件](/attachment/%s)" % file_id,
+        },
+        follow_redirects=False,
+    )
+    check("带附件的主题发布成功", response.status_code == 302, response.status_code)
+    att_topic_id = int(loc(response).rstrip("/").split("/")[-1])
+    page = alice.get("/topic/%s" % att_topic_id).data
+    check(
+        "附件链接渲染为可点击链接",
+        ('href="/attachment/%s"' % file_id).encode() in page,
+    )
+    served_file = alice.get(
+        "/attachment/%s" % file_id, headers={"Referer": "http://localhost/topic/1"}
+    )
+    check(
+        "附件按下载方式返回",
+        served_file.status_code == 200
+        and "attachment" in served_file.headers.get("Content-Disposition", ""),
+    )
+
     check(
         "外站引用附件 → 404",
         alice.get(

@@ -222,9 +222,13 @@
       return res.json();
     }).then(function (data) {
       if (textarea) {
-        var snippet = purpose === "file"
-          ? "[" + file.name + "](" + data.url + ")"
-          : "![图片](" + data.url + ")";
+        var snippet;
+        if (purpose === "file") {
+          var safeName = (file.name || "附件").replace(/[\[\]()]/g, "_").replace(/\s+/g, " ");
+          snippet = "[" + safeName + "](" + data.url + ")";
+        } else {
+          snippet = "![图片](" + data.url + ")";
+        }
         var pos = textarea.selectionStart || textarea.value.length;
         textarea.value = textarea.value.slice(0, pos) + snippet + textarea.value.slice(pos);
       }
@@ -379,6 +383,11 @@
     input.addEventListener("change", function () {
       var file = input.files && input.files[0];
       if (!file) return;
+      // 非图片（附件）跳过裁剪，直接上传
+      if (!file.type || file.type.indexOf("image/") !== 0) {
+        uploadFile(input, file);
+        return;
+      }
       openCropper(input, file);
     });
   });

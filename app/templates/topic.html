@@ -157,7 +157,13 @@
           <input type="file" accept="image/jpeg,image/png,image/gif,image/webp"
                  data-upload-purpose="post" data-target="#reply-content" style="display:none">
         </label>
-        <span class="hint">图片 ≤5MB，上传后自动插入 Markdown 图片链接。</span>
+      <label class="btn btn-tiny btn-ghost" style="margin:0;cursor:pointer;color:var(--text)">
+        插入附件
+        <input type="file" accept=".pdf,.zip,.txt,.docx,.xlsx"
+               data-upload-purpose="file" data-target="#reply-content" style="display:none">
+      </label>
+
+        <span class="hint">图片 ≤5MB，附件 ≤20MB（PDF/ZIP/TXT/DOCX/XLSX），上传后自动插入链接。</span>
       </div>
     </div>
     <div class="form-actions">
