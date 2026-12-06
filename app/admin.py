@@ -31,6 +31,7 @@ from .models import (
     REPORT_REASONS,
     REPORT_STATUS_LABELS,
     ROLE_LABELS,
+    ROLE_RANK,
     Board,
     BoardLimit,
     CodeCard,
@@ -191,12 +192,20 @@ def handle_report(rid):
 @login_required
 @admin_required
 def boards():
+    role_options = [
+        (key, ROLE_LABELS[key]) for key in sorted(ROLE_RANK, key=ROLE_RANK.get)
+    ]
+    role_labels = ROLE_LABELS
     if request.method == "POST":
         board_id = request.form.get("id", type=int)
         name = (request.form.get("name") or "").strip()[:64]
         slug = (request.form.get("slug") or "").strip().lower()
         description = (request.form.get("description") or "").strip()[:255]
         sort_order = request.form.get("sort_order", 0, type=int) or 0
+        min_role = (request.form.get("min_role") or "member").strip()
+        if min_role not in ROLE_RANK:
+            flash("最低角色不合法", "error")
+            return redirect(url_for("admin.boards"))
         if not name or not SLUG_RE.fullmatch(slug):
             flash("版块名称必填，slug 只能是小写字母/数字/下划线/短横线（≤32）", "error")
             return redirect(url_for("admin.boards"))
@@ -210,10 +219,17 @@ def boards():
             board_obj = db.session.get(Board, board_id) or abort(404)
             board_obj.name, board_obj.slug = name, slug
             board_obj.description, board_obj.sort_order = description, sort_order
+            board_obj.min_role = min_role
             current_app.logger.info("board_updated id=%s", board_id)
         else:
             db.session.add(
-                Board(name=name, slug=slug, description=description, sort_order=sort_order)
+                Board(
+                    name=name,
+                    slug=slug,
+                    description=description,
+                    sort_order=sort_order,
+                    min_role=min_role,
+                )
             )
             current_app.logger.info("board_created slug=%s", slug)
         db.session.commit()
@@ -221,7 +237,12 @@ def boards():
         return redirect(url_for("admin.boards"))
 
     rows = Board.query.order_by(Board.sort_order.asc(), Board.id.asc()).all()
-    return render_template("admin_boards.html", boards=rows)
+    return render_template(
+        "admin_boards.html",
+        boards=rows,
+        role_options=role_options,
+        role_labels=role_labels,
+    )
 
 
 @bp.route("/topic/<int:tid>/pin", methods=["POST"])

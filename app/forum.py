@@ -1,5 +1,6 @@
 """论坛内容：版块 / 主题 / 楼层 / 编辑 / 软删除 / 收藏 / 草稿 / 搜索 / 个人主页 / 沙箱。"""
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +22,8 @@ from sqlalchemy.exc import IntegrityError
 from .extensions import db
 from .helpers import (
     MAX_INLINE_CARDS,
+    accessible_boards,
+    can_access_board,
     can_modify,
     count_card_markers,
     inline_card_ids,
@@ -28,10 +31,14 @@ from .helpers import (
     page_arg,
     paginate,
     post_allowed,
+    visible_to_query,
+    visible_topic_ids_select,
 )
 from .limits import block_message, quota_state
 from .models import (
+    MAX_VISIBILITY_USERS,
     REPORT_REASONS,
+    VISIBILITY_OPTIONS,
     Board,
     CodeCard,
     Draft,
@@ -41,6 +48,7 @@ from .models import (
     Post,
     Report,
     Topic,
+    TopicVisibilityUser,
     User,
     utcnow,
 )
@@ -79,11 +87,102 @@ def _clean_license(value):
     return None if value == "default" else value
 
 
+NAME_LIST_SPLIT_RE = re.compile(r"[,，]")
+
+
+def _parse_name_list(raw):
+    """「用户名或昵称，逗号分隔」→ 去重后的名字列表（保持输入顺序）。"""
+    names = []
+    for chunk in NAME_LIST_SPLIT_RE.split(raw or ""):
+        name = chunk.strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _parse_visibility_form(form, topic_obj=None):
+    """解析 visibility + 名单，返回 (visibility, users, error)。
+
+    - 表单里没有 visibility 字段时：新主题默认 public；编辑时保持原可见性且不动名单。
+    - 仅当 visibility 是 allow/deny 时才解析对应名单，另一个输入框忽略。
+    - 名单超过 MAX_VISIBILITY_USERS → 报错；名字找不到对应用户 → 报错。
+    """
+    if "visibility" not in form:
+        if topic_obj is not None:
+            return topic_obj.visibility or "public", None, None
+        return "public", [], None
+    visibility = (form.get("visibility") or "public").strip()
+    if visibility not in VISIBILITY_OPTIONS:
+        visibility = "public"
+    if visibility not in ("allow", "deny"):
+        return visibility, [], None
+    raw = form.get("allow_names" if visibility == "allow" else "deny_names") or ""
+    names = _parse_name_list(raw)
+    if len(names) > MAX_VISIBILITY_USERS:
+        return None, None, "名单最多 %d 人" % MAX_VISIBILITY_USERS
+    users = []
+    for name in names:
+        target = User.find_by_login(name)
+        if target is None:
+            return None, None, "找不到用户：%s" % name
+        if all(target.id != user.id for user in users):
+            users.append(target)
+    return visibility, users, None
+
+
+def _save_visibility(topic_obj, visibility, users):
+    """写入主题可见性；users 为 None 表示保持原名单不动。"""
+    topic_obj.visibility = visibility
+    if users is None:
+        return
+    TopicVisibilityUser.query.filter_by(topic_id=topic_obj.id).delete()
+    kind = "allow" if visibility == "allow" else ("deny" if visibility == "deny" else None)
+    if kind is None:
+        return
+    for target in users:
+        db.session.add(
+            TopicVisibilityUser(topic_id=topic_obj.id, user_id=target.id, kind=kind)
+        )
+
+
+def _visibility_names(topic_obj):
+    """作者/管理员编辑时展示的名单名字（按名称/昵称显示）。"""
+    rows = (
+        TopicVisibilityUser.query.filter_by(topic_id=topic_obj.id)
+        .order_by(TopicVisibilityUser.id.asc())
+        .all()
+    )
+    return [row.user.display_name for row in rows if row.user is not None]
+
+
+def _visibility_form_state(topic_obj=None):
+    """给模板回填可见性表单的初始值。"""
+    visibility = (topic_obj.visibility if topic_obj is not None else "public") or "public"
+    allow_names = deny_names = ""
+    if topic_obj is not None and visibility in ("allow", "deny"):
+        names = _visibility_names(topic_obj)
+        if visibility == "allow":
+            allow_names = "，".join(names)
+        else:
+            deny_names = "，".join(names)
+    return {
+        "visibility": visibility,
+        "allow_names": allow_names,
+        "deny_names": deny_names,
+    }
+
+
 def _topic_or_404(tid):
     topic = db.session.get(Topic, tid)
     if topic is None:
         abort(404)
     return topic
+
+
+def _can_view_topic(topic_obj, user=None):
+    """版块门槛 + 主题可见性「取最严格」判定。"""
+    user = current_user if user is None else user
+    return can_access_board(topic_obj.board, user) and topic_obj.is_visible_to(user)
 
 
 # --------------------------------------------------------------------------- #
@@ -92,15 +191,15 @@ def _topic_or_404(tid):
 
 @bp.route("/")
 def index():
-    boards = Board.query.order_by(Board.sort_order.asc(), Board.id.asc()).all()
+    boards = accessible_boards(current_user)
+    visible_topics = visible_to_query(Topic.query.filter_by(is_deleted=False), current_user)
     latest = (
-        Topic.query.filter_by(is_deleted=False)
-        .order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
+        visible_topics.order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
         .limit(15)
         .all()
     )
     stats = {
-        "topics": Topic.query.filter_by(is_deleted=False).count(),
+        "topics": visible_topics.count(),
         "posts": Post.query.filter_by(is_deleted=False).count(),
         "users": User.query.filter_by(is_active=True).count(),
     }
@@ -110,13 +209,12 @@ def index():
 @bp.route("/b/<slug>")
 def board(slug):
     board_obj = Board.query.filter_by(slug=slug).first()
-    if board_obj is None:
+    if board_obj is None or not can_access_board(board_obj, current_user):
         abort(404)
     page = page_arg()
-    query = (
-        Topic.query.filter_by(board_id=board_obj.id, is_deleted=False)
-        .order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
-    )
+    query = visible_to_query(
+        Topic.query.filter_by(board_id=board_obj.id, is_deleted=False), current_user
+    ).order_by(Topic.is_pinned.desc(), Topic.last_reply_at.desc())
     pager = paginate(query, page, TOPICS_PER_PAGE)
     return render_template("board.html", board=board_obj, pager=pager)
 
@@ -129,6 +227,8 @@ def board(slug):
 def topic(tid):
     topic_obj = _topic_or_404(tid)
     if topic_obj.is_deleted:
+        abort(404)
+    if not _can_view_topic(topic_obj):
         abort(404)
     page = page_arg()
     query = Post.query.filter_by(topic_id=tid).order_by(Post.floor.asc())
@@ -185,6 +285,11 @@ def topic(tid):
         for row in Report.query.filter_by(reporter_id=current_user.id, status="pending").all()
     }
     author = db.session.get(User, topic_obj.author_id)
+    visibility_names = []
+    if topic_obj.visibility in ("allow", "deny") and (
+        current_user.is_admin or current_user.id == topic_obj.author_id
+    ):
+        visibility_names = _visibility_names(topic_obj)
 
     return render_template(
         "topic.html",
@@ -201,6 +306,7 @@ def topic(tid):
         can_modify=can_modify,
         reasons=REPORT_REASONS,
         reply_quota=quota_state(current_user, topic_obj.board_id),
+        visibility_names=visibility_names,
     )
 
 
@@ -211,7 +317,7 @@ def topic(tid):
 @bp.route("/topic/new", methods=["GET", "POST"])
 @login_required
 def new_topic():
-    boards = Board.query.order_by(Board.sort_order.asc(), Board.id.asc()).all()
+    boards = accessible_boards(current_user)
     draft = None
     draft_id = request.args.get("draft", type=int)
     if draft_id:
@@ -228,16 +334,28 @@ def new_topic():
             board_obj = db.session.get(Board, board_id) if board_id else None
         if board_obj is None:
             abort(400)
+        # 版块访问级别低于门槛：既不显示也不能发帖
+        if not can_access_board(board_obj, current_user):
+            abort(404)
 
         title = _clean_text(request.form.get("title"), TITLE_MAX)
         content = (request.form.get("content") or "").strip()
-        error = _valid_post_text(title=title, content=content)
+        visibility, visibility_users, visibility_error = _parse_visibility_form(request.form)
+        error = visibility_error or _valid_post_text(title=title, content=content)
         if error:
             flash(error, "error")
             return render_template(
-                "new_topic.html", boards=boards, selected=slug, title=title,
-                content=content, draft=None,
+                "new_topic.html",
+                boards=boards,
+                selected=slug,
+                title=title,
+                content=content,
+                draft=None,
                 quota=quota_state(current_user, board_obj.id),
+                visibility=request.form.get("visibility") or "public",
+                allow_names=request.form.get("allow_names") or "",
+                deny_names=request.form.get("deny_names") or "",
+                license=request.form.get("license") or "default",
             )
         blocked = block_message(quota_state(current_user, board_obj.id), "发帖")
         if blocked:
@@ -253,11 +371,13 @@ def new_topic():
             title=title,
             content=content,
             license=_clean_license(request.form.get("license")),
+            visibility=visibility,
             created_at=utcnow(),
             last_reply_at=utcnow(),
         )
         db.session.add(topic_obj)
         db.session.flush()
+        _save_visibility(topic_obj, visibility, visibility_users)
         notify_mentions(content, current_user, topic_obj, post=None)
 
         draft_to_delete = request.form.get("draft_id", type=int)
@@ -276,6 +396,7 @@ def new_topic():
         content=(draft.content if draft else ""),
         draft=draft,
         quota=quota_state(current_user, _board_id_by_slug(selected)),
+        **_visibility_form_state(),
     )
 
 
@@ -296,6 +417,8 @@ def _board_id_by_slug(slug):
 def reply(tid):
     topic_obj = _topic_or_404(tid)
     if topic_obj.is_deleted:
+        abort(404)
+    if not _can_view_topic(topic_obj):
         abort(404)
     content = (request.form.get("content") or "").strip()
     error = _valid_post_text(content=content)
@@ -351,22 +474,34 @@ def edit_topic(tid):
     topic_obj = _topic_or_404(tid)
     if not can_modify(topic_obj):
         abort(403)
+    if not _can_view_topic(topic_obj):
+        abort(404)
     if request.method == "POST":
         title = _clean_text(request.form.get("title"), TITLE_MAX)
         content = (request.form.get("content") or "").strip()
-        error = _valid_post_text(title=title, content=content)
+        visibility, visibility_users, visibility_error = _parse_visibility_form(
+            request.form, topic_obj
+        )
+        error = visibility_error or _valid_post_text(title=title, content=content)
         if error:
             flash(error, "error")
         else:
             topic_obj.title = title
             topic_obj.content = content
             topic_obj.license = _clean_license(request.form.get("license"))
+            _save_visibility(topic_obj, visibility, visibility_users)
             notify_mentions(content, current_user, topic_obj, post=None)
             db.session.commit()
             current_app.logger.info("topic_edited id=%s by=%s", tid, current_user.id)
             flash("主题已更新", "success")
             return redirect(url_for("forum.topic", tid=tid))
-    return render_template("edit.html", mode="topic", topic=topic_obj, post=None)
+    return render_template(
+        "edit.html",
+        mode="topic",
+        topic=topic_obj,
+        post=None,
+        **_visibility_form_state(topic_obj),
+    )
 
 
 @bp.route("/post/<int:pid>/edit", methods=["GET", "POST"])
@@ -378,6 +513,8 @@ def edit_post(pid):
     if not can_modify(post):
         abort(403)
     topic_obj = _topic_or_404(post.topic_id)
+    if not _can_view_topic(topic_obj):
+        abort(404)
     if request.method == "POST":
         content = (request.form.get("content") or "").strip()
         error = _valid_post_text(content=content)
@@ -399,6 +536,8 @@ def delete_topic(tid):
     topic_obj = _topic_or_404(tid)
     if not can_modify(topic_obj):
         abort(403)
+    if not _can_view_topic(topic_obj):
+        abort(404)
     if not topic_obj.is_deleted:
         topic_obj.is_deleted = True
         db.session.commit()
@@ -415,6 +554,9 @@ def delete_post(pid):
         abort(404)
     if not can_modify(post):
         abort(403)
+    parent_topic = db.session.get(Topic, post.topic_id)
+    if parent_topic is None or not _can_view_topic(parent_topic):
+        abort(404)
     if not post.is_deleted:
         post.is_deleted = True
         topic_obj = db.session.get(Topic, post.topic_id)
@@ -436,6 +578,8 @@ def favorite(tid):
     topic_obj = _topic_or_404(tid)
     if topic_obj.is_deleted:
         abort(404)
+    if not _can_view_topic(topic_obj):
+        abort(404)
     row = Favorite.query.filter_by(user_id=current_user.id, topic_id=tid).first()
     if row is None:
         db.session.add(Favorite(user_id=current_user.id, topic_id=tid))
@@ -456,6 +600,7 @@ def favorites():
         .filter(Favorite.user_id == current_user.id, Topic.is_deleted.is_(False))
         .order_by(Favorite.created_at.desc())
     )
+    query = visible_to_query(query, current_user)
     pager = paginate(query, page, TOPICS_PER_PAGE)
     return render_template("favorites.html", pager=pager)
 
@@ -509,7 +654,7 @@ def search():
         needle = keyword.lower()
         topic_hits = {}
         for topic_obj in (
-            Topic.query.filter_by(is_deleted=False)
+            visible_to_query(Topic.query.filter_by(is_deleted=False), current_user)
             .order_by(Topic.created_at.desc())
             .limit(5000)
             .all()
@@ -518,8 +663,11 @@ def search():
             if needle in (topic_obj.title or "").lower() or needle in (topic_obj.content or "").lower():
                 topic_hits[topic_obj.id] = "主题"
         if len(topic_hits) < 100:
+            visible_topic_ids = visible_topic_ids_select(current_user)
             for post in (
-                Post.query.filter_by(is_deleted=False)
+                Post.query.filter(
+                    Post.is_deleted.is_(False), Post.topic_id.in_(visible_topic_ids)
+                )
                 .order_by(Post.created_at.desc())
                 .limit(5000)
                 .all()
@@ -529,7 +677,12 @@ def search():
                     topic_hits[post.topic_id] = "回复"
         if topic_hits:
             rows = (
-                Topic.query.filter(Topic.id.in_(list(topic_hits)[:100]), Topic.is_deleted.is_(False))
+                visible_to_query(
+                    Topic.query.filter(
+                        Topic.id.in_(list(topic_hits)[:100]), Topic.is_deleted.is_(False)
+                    ),
+                    current_user,
+                )
                 .order_by(Topic.last_reply_at.desc())
                 .all()
             )
@@ -577,13 +730,19 @@ def user_profile(uid):
     if user is None:
         abort(404)
     topics = (
-        Topic.query.filter_by(author_id=uid, is_deleted=False)
+        visible_to_query(
+            Topic.query.filter_by(author_id=uid, is_deleted=False), current_user
+        )
         .order_by(Topic.created_at.desc())
         .limit(10)
         .all()
     )
     posts = (
-        Post.query.filter_by(author_id=uid, is_deleted=False)
+        Post.query.filter(
+            Post.author_id == uid,
+            Post.is_deleted.is_(False),
+            Post.topic_id.in_(visible_topic_ids_select(current_user)),
+        )
         .order_by(Post.created_at.desc())
         .limit(10)
         .all()

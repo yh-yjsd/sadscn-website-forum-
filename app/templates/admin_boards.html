@@ -8,13 +8,14 @@
 
 <div class="table-wrap" style="margin-bottom:18px">
   <table class="data">
-    <thead><tr><th>排序</th><th>名称</th><th>slug</th><th>说明</th><th>主题数</th><th>编辑</th></tr></thead>
+    <thead><tr><th>排序</th><th>名称</th><th>slug</th><th>最低角色</th><th>说明</th><th>主题数</th><th>编辑</th></tr></thead>
     <tbody>
       {% for board in boards %}
       <tr>
         <td>{{ board.sort_order }}</td>
         <td>{{ board.name }}</td>
         <td class="mono small">{{ board.slug }}</td>
+        <td class="small">{{ role_labels.get(board.min_role or 'member', board.min_role) }}</td>
         <td class="small muted">{{ board.description }}</td>
         <td>{{ board.topic_count }}</td>
         <td>
@@ -26,6 +27,14 @@
               <div class="form-grid">
                 <div class="form-row"><label>名称</label><input name="name" value="{{ board.name }}" required></div>
                 <div class="form-row"><label>slug</label><input name="slug" value="{{ board.slug }}" required></div>
+                <div class="form-row">
+                  <label>最低角色</label>
+                  <select name="min_role">
+                    {% for key, label in role_options %}
+                      <option value="{{ key }}" {{ 'selected' if (board.min_role or 'member') == key }}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
                 <div class="form-row"><label>说明</label><input name="description" value="{{ board.description }}"></div>
                 <div class="form-row"><label>排序</label><input type="number" name="sort_order" value="{{ board.sort_order }}"></div>
               </div>
@@ -35,7 +44,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="muted">还没有版块。</td></tr>
+      <tr><td colspan="7" class="muted">还没有版块。</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -57,6 +66,14 @@
       <div class="form-row">
         <label for="description">说明</label>
         <input id="description" name="description" maxlength="255">
+      </div>
+      <div class="form-row">
+        <label for="min_role">最低角色（低于该角色看不到本版）</label>
+        <select id="min_role" name="min_role">
+          {% for key, label in role_options %}
+            <option value="{{ key }}" {{ 'selected' if key == 'member' }}>{{ label }}</option>
+          {% endfor %}
+        </select>
       </div>
       <div class="form-row">
         <label for="sort_order">排序（数字越小越靠前）</label>

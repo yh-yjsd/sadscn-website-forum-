@@ -1380,6 +1380,317 @@ def main():
     response = attacker.post("/login", {"username": "bob", "password": "wrong-password"})
     check("连续登录失败 5 次后限速 → 429", response.status_code == 429, response.status_code)
 
+    # ---------- 版块访问级别 + 帖子可见性 ----------
+    # 前面测试留下的会员版面限额会干扰本节连续发帖，先清掉（本节结束即收尾，不影响其它检查）
+    with app.app_context():
+        from app.models import BoardLimit
+
+        BoardLimit.query.delete()
+        db.session.commit()
+    # 前面站主重置了管理员 2FA，这里重新绑定，拿到一个可用的管理员会话
+    carol_secret, response = bind_totp(carol)
+    check("管理员重新绑定 TOTP 后可进入首页", carol.get("/").status_code == 200)
+
+    alice.get("/topic/new")
+    visitor_pw = create_user(owner, "visitor", "member", nickname="小访客")
+    visitor = Client()
+    first_login(visitor, "visitor", visitor_pw)
+    outsider_pw = create_user(owner, "outsider", "member")
+    outsider = Client()
+    first_login(outsider, "outsider", outsider_pw)
+    check("新会员账号可访问首页", visitor.get("/").status_code == 200)
+
+    with app.app_context():
+        test_board = Board.query.filter_by(slug="test").first()
+        check(
+            "初始化带 admin 门槛的测试版块",
+            test_board is not None and test_board.min_role == "admin",
+            test_board and test_board.min_role,
+        )
+        test_board_id = test_board.id if test_board else None
+        board_page = carol.get("/admin/boards").data
+        check("版块管理页显示最低角色", "最低角色".encode() in board_page)
+
+    # 版块门槛：低于 min_role 的用户看不到、进不去、发不了帖
+    check("会员访问 admin 门槛版块 → 404", visitor.get("/b/test").status_code == 404)
+    check("管理员访问 admin 门槛版块 → 200", carol.get("/b/test").status_code == 200)
+    check("站主访问 admin 门槛版块 → 200", owner.get("/b/test").status_code == 200)
+    check("会员首页看不到 admin 门槛版块", "测试版块".encode() not in visitor.get("/").data)
+    check("管理员首页能看到 admin 门槛版块", "测试版块".encode() in carol.get("/").data)
+    check("会员发帖页版块下拉不含 admin 门槛版块", "测试版块".encode() not in visitor.get("/topic/new").data)
+    check("管理员发帖页版块下拉含 admin 门槛版块", "测试版块".encode() in carol.get("/topic/new").data)
+    response = visitor.post(
+        "/topic/new", {"board": "test", "title": "越权发帖", "content": "x"}, follow_redirects=False
+    )
+    check("会员在 admin 门槛版块发帖被拒", response.status_code in (403, 404), response.status_code)
+
+    carol.get("/topic/new")
+    response = carol.post(
+        "/topic/new",
+        {"board": "test", "title": "管理员测试主题 test-board-only", "content": "仅管理岗可见的版块"},
+        follow_redirects=False,
+    )
+    check("管理员在 admin 门槛版块发帖成功", response.status_code == 302, response.status_code)
+    test_topic_id = int(loc(response).rstrip("/").split("/")[-1]) if response.status_code == 302 else 0
+    check("会员访问 admin 门槛版块主题 → 404", visitor.get("/topic/%s" % test_topic_id).status_code == 404)
+    check("管理员访问 admin 门槛版块主题 → 200", carol.get("/topic/%s" % test_topic_id).status_code == 200)
+
+    # 表单：发帖/编辑页都有可见性与名单输入
+    page = alice.get("/topic/new").data
+    check("发帖页有可见性选项", "可见性".encode() in page and "给谁看".encode() in page)
+    with app.app_context():
+        alice_uid2 = User.find_by_username("alice").id
+    page = alice.get("/topic/%s/edit" % topic_id).data
+    check("编辑页有可见性选项", "可见性".encode() in page and "不给谁看".encode() in page)
+
+    # private：仅作者 + 管理岗可见
+    alice.get("/topic/new")
+    response = alice.post(
+        "/topic/new",
+        {
+            "board": "general",
+            "title": "私密主题 private-topic",
+            "content": "只有作者和管理岗能看",
+            "visibility": "private",
+        },
+        follow_redirects=False,
+    )
+    check("作者创建私密主题成功", response.status_code == 302, response.status_code)
+    private_topic_id = int(loc(response).rstrip("/").split("/")[-1]) if response.status_code == 302 else 0
+    check("私密主题作者可访问", alice.get("/topic/%s" % private_topic_id).status_code == 200)
+    check("私密主题其他会员 → 404", visitor.get("/topic/%s" % private_topic_id).status_code == 404)
+    check("私密主题管理员可访问", carol.get("/topic/%s" % private_topic_id).status_code == 200)
+    check("私密主题不出现在会员首页", "private-topic".encode() not in visitor.get("/").data)
+    check("私密主题不出现在会员版块列表", "private-topic".encode() not in visitor.get("/b/general").data)
+    check(
+        "私密主题不出现在会员搜索",
+        "private-topic".encode() not in visitor.get("/search?q=%E5%8F%AA%E6%9C%89%E4%BD%9C%E8%80%85").data,
+    )
+    check("私密主题管理员首页可见", "private-topic".encode() in carol.get("/").data)
+    response = visitor.post(
+        "/topic/%s/reply" % private_topic_id, {"content": "想回复私密主题"}, follow_redirects=False
+    )
+    check("回复继承可见性（他人回复私密主题 → 404）", response.status_code == 404, response.status_code)
+
+    alice.get("/topic/%s" % private_topic_id)
+    alice.post("/topic/%s/reply" % private_topic_id, {"content": "私密回复内容SECRET"}, follow_redirects=False)
+    check(
+        "个人主页回复列表过滤私密主题",
+        "私密回复内容SECRET".encode() not in visitor.get("/user/%s" % alice_uid2).data,
+    )
+    check(
+        "作者个人主页可见自己的私密主题与回复",
+        "私密回复内容SECRET".encode() in alice.get("/user/%s" % alice_uid2).data,
+    )
+    check("主题页显示可见性徽标", "私密".encode() in alice.get("/topic/%s" % private_topic_id).data)
+
+    # allow：名单用户可见（用昵称解析），名单外 404
+    alice.get("/topic/new")
+    response = alice.post(
+        "/topic/new",
+        {
+            "board": "general",
+            "title": "指定可见 allow-topic",
+            "content": "名单内可见",
+            "visibility": "allow",
+            "allow_names": "小访客",
+        },
+        follow_redirects=False,
+    )
+    check("作者创建指定可见主题（昵称解析）", response.status_code == 302, response.status_code)
+    allow_topic_id = int(loc(response).rstrip("/").split("/")[-1]) if response.status_code == 302 else 0
+    check("allow 名单内会员可访问", visitor.get("/topic/%s" % allow_topic_id).status_code == 200)
+    check("allow 名单外会员 → 404", outsider.get("/topic/%s" % allow_topic_id).status_code == 404)
+    check("allow 名单内会员版块列表可见", "allow-topic".encode() in visitor.get("/b/general").data)
+    check("allow 名单外会员版块列表不可见", "allow-topic".encode() not in outsider.get("/b/general").data)
+    with app.app_context():
+        from app.models import TopicVisibilityUser
+
+        allow_row = (
+            TopicVisibilityUser.query.filter_by(topic_id=allow_topic_id, kind="allow").first()
+        )
+        check("allow 名单已写入名单表", allow_row is not None)
+    check("管理员不受 allow 名单限制", carol.get("/topic/%s" % allow_topic_id).status_code == 200)
+    alice.get("/topic/%s/edit" % allow_topic_id)
+    response = alice.post(
+        "/topic/%s/edit" % allow_topic_id,
+        {
+            "title": "指定可见 allow-topic",
+            "content": "名单内可见",
+            "visibility": "allow",
+            "allow_names": "visitor",
+        },
+        follow_redirects=False,
+    )
+    check(
+        "名单可用用户名解析（而非昵称）",
+        response.status_code == 302 and visitor.get("/topic/%s" % allow_topic_id).status_code == 200,
+        response.status_code,
+    )
+
+    # deny：名单外可见，名单内 404
+    response = alice.post(
+        "/topic/new",
+        {
+            "board": "general",
+            "title": "隐藏主题 deny-topic",
+            "content": "除名单外可见",
+            "visibility": "deny",
+            "deny_names": "小访客",
+        },
+        follow_redirects=False,
+    )
+    check("作者创建对部分人隐藏主题", response.status_code == 302, response.status_code)
+    deny_topic_id = int(loc(response).rstrip("/").split("/")[-1]) if response.status_code == 302 else 0
+    check("deny 名单内会员 → 404", visitor.get("/topic/%s" % deny_topic_id).status_code == 404)
+    check("deny 名单外会员可访问", outsider.get("/topic/%s" % deny_topic_id).status_code == 200)
+    check("作者始终可见 deny 主题", alice.get("/topic/%s" % deny_topic_id).status_code == 200)
+    check("管理员始终可见 deny 主题", carol.get("/topic/%s" % deny_topic_id).status_code == 200)
+
+    # 名单校验：超过 20 人 / 不存在的用户名
+    with app.app_context():
+        topic_count_before = Topic.query.count()
+    names_21 = ",".join("u%d" % index for index in range(21))
+    alice.get("/topic/new")
+    response = alice.post(
+        "/topic/new",
+        {
+            "board": "general",
+            "title": "超长名单",
+            "content": "x",
+            "visibility": "allow",
+            "allow_names": names_21,
+        },
+        follow_redirects=True,
+    )
+    check("名单超过 20 人被拒", "最多 20".encode() in response.data, response.status_code)
+    with app.app_context():
+        check("超限名单没有创建主题", Topic.query.count() == topic_count_before)
+    alice.get("/topic/new")
+    response = alice.post(
+        "/topic/new",
+        {
+            "board": "general",
+            "title": "不存在用户名单",
+            "content": "x",
+            "visibility": "allow",
+            "allow_names": "nobody_xyz",
+        },
+        follow_redirects=True,
+    )
+    check("名单里不存在的用户名报错", "找不到用户".encode() in response.data, response.status_code)
+    alice.get("/topic/%s/edit" % allow_topic_id)
+    response = alice.post(
+        "/topic/%s/edit" % allow_topic_id,
+        {
+            "title": "指定可见 allow-topic",
+            "content": "名单内可见",
+            "visibility": "allow",
+            "allow_names": names_21,
+        },
+        follow_redirects=True,
+    )
+    check("编辑时名单超过 20 人也被拒", "最多 20".encode() in response.data, response.status_code)
+
+    # 收藏页：主题被改为私密后不再出现
+    visitor.post("/topic/%s/favorite" % topic_id, {})
+    check("收藏页显示公开主题", "量子纠缠".encode() in visitor.get("/favorites").data)
+    alice.get("/topic/%s/edit" % topic_id)
+    response = alice.post(
+        "/topic/%s/edit" % topic_id,
+        {"title": "量子纠缠 quantum 讨论", "content": "正文", "visibility": "private"},
+    )
+    check("作者可把主题改为私密", response.status_code == 302, response.status_code)
+    check("收藏页过滤已隐藏主题", "量子纠缠".encode() not in visitor.get("/favorites").data)
+    check("改为私密后其他会员访问 → 404", visitor.get("/topic/%s" % topic_id).status_code == 404)
+
+    # 管理员可以改他人主题的可见性
+    carol.get("/topic/%s/edit" % private_topic_id)
+    response = carol.post(
+        "/topic/%s/edit" % private_topic_id,
+        {"title": "私密主题 private-topic", "content": "只有作者和管理岗能看", "visibility": "public"},
+        follow_redirects=False,
+    )
+    check(
+        "管理员可修改他人主题可见性",
+        response.status_code == 302
+        and visitor.get("/topic/%s" % private_topic_id).status_code == 200,
+        response.status_code,
+    )
+
+    # 后台版块管理：最低角色下拉可创建/修改
+    owner.get("/admin/boards")
+    response = owner.post(
+        "/admin/boards",
+        {"name": "坏版块", "slug": "badrole", "description": "", "sort_order": "0", "min_role": "bogus"},
+        follow_redirects=True,
+    )
+    check("非法最低角色被拒", "最低角色不合法".encode() in response.data)
+    with app.app_context():
+        check("非法最低角色没有建版块", Board.query.filter_by(slug="badrole").first() is None)
+    owner.get("/admin/boards")
+    response = owner.post(
+        "/admin/boards",
+        {
+            "name": "站主版",
+            "slug": "owneronly",
+            "description": "仅站主可见",
+            "sort_order": "40",
+            "min_role": "owner",
+        },
+        follow_redirects=True,
+    )
+    check("后台可创建 owner 门槛版块", "版块已保存".encode() in response.data)
+    with app.app_context():
+        owneronly = Board.query.filter_by(slug="owneronly").first()
+        check(
+            "版块最低角色已入库",
+            owneronly is not None and owneronly.min_role == "owner",
+            owneronly and owneronly.min_role,
+        )
+        owneronly_id = owneronly.id if owneronly else 0
+    check("管理员低于 owner 门槛 → 404", carol.get("/b/owneronly").status_code == 404)
+    check("站主可访问 owner 门槛版块", owner.get("/b/owneronly").status_code == 200)
+    owner.get("/admin/boards")
+    response = owner.post(
+        "/admin/boards",
+        {
+            "id": str(owneronly_id),
+            "name": "站主版",
+            "slug": "owneronly",
+            "description": "仅站主可见",
+            "sort_order": "40",
+            "min_role": "member",
+        },
+        follow_redirects=True,
+    )
+    check("后台可修改版块最低角色", "版块已保存".encode() in response.data, response.status_code)
+    check("下调门槛后管理员可访问", carol.get("/b/owneronly").status_code == 200)
+
+    # contributor 门槛：会员 404，贡献者 200
+    owner.get("/admin/boards")
+    response = owner.post(
+        "/admin/boards",
+        {
+            "name": "贡献者版",
+            "slug": "contribonly",
+            "description": "仅贡献者及以上可见",
+            "sort_order": "50",
+            "min_role": "contributor",
+        },
+        follow_redirects=True,
+    )
+    check("后台可创建 contributor 门槛版块", "版块已保存".encode() in response.data)
+    with app.app_context():
+        contrib_board = Board.query.filter_by(slug="contribonly").first()
+        check(
+            "贡献者门槛已入库",
+            contrib_board is not None and contrib_board.min_role == "contributor",
+            contrib_board and contrib_board.min_role,
+        )
+    check("会员低于 contributor 门槛 → 404", visitor.get("/b/contribonly").status_code == 404)
+    check("贡献者可访问 contributor 门槛版块", official_client.get("/b/contribonly").status_code == 200)
+
     # ---------- 汇总 ----------
     failed = [row for row in RESULTS if not row[1]]
     print("\n=== %d 项检查：%d 通过，%d 失败 ===" % (len(RESULTS), len(RESULTS) - len(failed), len(failed)))

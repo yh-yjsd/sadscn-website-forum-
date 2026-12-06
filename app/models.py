@@ -21,6 +21,15 @@ ROLE_LABELS = {"member": "会员", "contributor": "贡献者", "admin": "管理�
 TITLE_ROLES = ("contributor", "admin", "owner")
 BG_ROLES = ("contributor", "admin", "owner")
 TFA_ROLES = ("admin", "owner")
+# 帖子可见性：public 公开 / private 仅作者与站主管理员 / allow 指定可见 / deny 对部分人隐藏
+VISIBILITY_OPTIONS = {
+    "public": "公开",
+    "private": "私密",
+    "allow": "指定可见",
+    "deny": "对部分人隐藏",
+}
+VISIBILITY_VALUES = tuple(VISIBILITY_OPTIONS)
+MAX_VISIBILITY_USERS = 20
 REPORT_REASONS = {
     "spam": "垃圾广告",
     "abuse": "辱骂攻击",
@@ -221,6 +230,8 @@ class Board(db.Model):
     slug = db.Column(db.String(64), nullable=False, unique=True)
     description = db.Column(db.String(255), nullable=False, default="")
     sort_order = db.Column(db.Integer, nullable=False, default=0)
+    # 版块访问级别：member/contributor/admin/owner；低于该角色的用户看不到本版
+    min_role = db.Column(db.String(16), nullable=False, default="member")
 
     @property
     def topic_count(self):
@@ -241,6 +252,8 @@ class Topic(db.Model):
     is_deleted = db.Column(db.Boolean, nullable=False, default=False)
     # 帖子协议：NULL = 跟随站点默认；见 LICENSE_OPTIONS
     license = db.Column(db.String(16))
+    # 帖子可见性：public/private/allow/deny；回复继承主题可见性
+    visibility = db.Column(db.String(16), nullable=False, default="public")
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     last_reply_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
@@ -251,6 +264,50 @@ class Topic(db.Model):
 
     board = db.relationship("Board", lazy="joined")
     author = db.relationship("User", lazy="joined")
+
+    def is_visible_to(self, user):
+        """主题对某用户是否可见（版块门槛由 can_access_board 单独判断）。
+
+        管理员/站主与作者永远可见；public 所有人可见；private 仅前者可见；
+        allow 仅名单内可见；deny 仅名单外可见。
+        """
+        if user is None or not getattr(user, "is_authenticated", False):
+            return (self.visibility or "public") == "public"
+        if getattr(user, "is_admin", False):
+            return True
+        if self.author_id == user.id:
+            return True
+        visibility = self.visibility or "public"
+        if visibility == "public":
+            return True
+        if visibility == "private":
+            return False
+        if visibility in ("allow", "deny"):
+            rows = TopicVisibilityUser.query.filter_by(
+                topic_id=self.id, user_id=user.id, kind=visibility
+            ).first()
+            if visibility == "allow":
+                return rows is not None
+            return rows is None
+        return False
+
+
+class TopicVisibilityUser(db.Model):
+    """主题可见性名单：kind='allow' 指定可见 / kind='deny' 对部分人隐藏。"""
+
+    __tablename__ = "topic_visibility_users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    topic_id = db.Column(db.Integer, db.ForeignKey("topics.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    kind = db.Column(db.String(8), nullable=False)  # allow / deny
+
+    __table_args__ = (
+        UniqueConstraint("topic_id", "user_id", name="ux_topic_visibility_user"),
+        Index("idx_topic_visibility_topic", "topic_id", "kind"),
+    )
+
+    user = db.relationship("User", lazy="joined")
 
 
 class Post(db.Model):

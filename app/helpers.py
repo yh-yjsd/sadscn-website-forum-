@@ -12,10 +12,19 @@ import markdown
 from flask import abort, current_app, request, url_for
 from flask_login import current_user
 from markupsafe import Markup
+from sqlalchemy import and_, or_, select
 
 from .crypto import constant_time_equals
 from .extensions import db
-from .models import ROLE_RANK, Notification, Post, Topic, User
+from .models import (
+    ROLE_RANK,
+    Board,
+    Notification,
+    Post,
+    Topic,
+    TopicVisibilityUser,
+    User,
+)
 
 # --------------------------------------------------------------------------- #
 # Markdown + bleach 白名单
@@ -205,6 +214,82 @@ def can_modify(obj):
     if current_user.is_admin:
         return True
     return getattr(obj, "author_id", None) == current_user.id
+
+
+# --------------------------------------------------------------------------- #
+# 版块访问级别 + 主题可见性（取最严格：先过版块门槛，再过主题可见性）
+# --------------------------------------------------------------------------- #
+
+def _active_user(user):
+    """Flask-Login 的 UserMixin.is_authenticated 跟随 is_active：被封禁/注销视为未登录。"""
+    return user is not None and bool(getattr(user, "is_authenticated", False))
+
+
+def is_admin_user(user=None):
+    user = current_user if user is None else user
+    return _active_user(user) and bool(getattr(user, "is_admin", False))
+
+
+def can_access_board(board, user=None):
+    """当前用户角色是否达到版块最低角色（member/contributor/admin/owner）。"""
+    user = current_user if user is None else user
+    if board is None or not _active_user(user):
+        return False
+    return getattr(user, "rank", 0) >= ROLE_RANK.get(board.min_role or "member", 1)
+
+
+def accessible_boards(user=None):
+    """当前用户能看到的版块（按排序返回），首页/发帖页使用。"""
+    user = current_user if user is None else user
+    rows = Board.query.order_by(Board.sort_order.asc(), Board.id.asc()).all()
+    return [row for row in rows if can_access_board(row, user)]
+
+
+def _topic_visibility_conditions(user):
+    """构造主题查询的过滤条件：版块门槛 + 主题可见性（管理员不过滤可见性）。"""
+    conditions = []
+    board_ids = [row.id for row in Board.query.all() if can_access_board(row, user)]
+    conditions.append(Topic.board_id.in_(board_ids) if board_ids else db.false())
+    if not is_admin_user(user):
+        allow_ids = select(TopicVisibilityUser.topic_id).where(
+            TopicVisibilityUser.user_id == user.id,
+            TopicVisibilityUser.kind == "allow",
+        )
+        deny_ids = select(TopicVisibilityUser.topic_id).where(
+            TopicVisibilityUser.user_id == user.id,
+            TopicVisibilityUser.kind == "deny",
+        )
+        conditions.append(
+            or_(
+                Topic.author_id == user.id,
+                Topic.visibility == "public",
+                Topic.visibility.is_(None),
+                and_(Topic.visibility == "allow", Topic.id.in_(allow_ids)),
+                and_(Topic.visibility == "deny", Topic.id.notin_(deny_ids)),
+            )
+        )
+    return conditions
+
+
+def visible_to_query(query, user=None):
+    """给实体为 Topic 的查询追加版块门槛 + 主题可见性过滤（管理员只过版块门槛）。"""
+    user = current_user if user is None else user
+    if not _active_user(user):
+        return query.filter(db.false())
+    for condition in _topic_visibility_conditions(user):
+        query = query.filter(condition)
+    return query
+
+
+def visible_topic_ids_select(user=None):
+    """可见主题 id 的 SELECT，用于给 Post 等关联查询做子查询过滤。"""
+    user = current_user if user is None else user
+    stmt = select(Topic.id)
+    if not _active_user(user):
+        return stmt.where(db.false())
+    for condition in _topic_visibility_conditions(user):
+        stmt = stmt.where(condition)
+    return stmt
 
 
 def safe_next_url(target, fallback_endpoint="forum.index"):

@@ -33,10 +33,35 @@
     <label for="license">帖子协议</label>
     <select id="license" name="license">
       {% for key, label in LICENSE_OPTIONS.items() %}
-        <option value="{{ key }}">{{ label }}</option>
+        <option value="{{ key }}" {{ 'selected' if (license or 'default') == key }}>{{ label }}</option>
       {% endfor %}
     </select>
     <p class="hint">默认跟随站点声明（页脚）；也可以单独指定本贴的授权方式。</p>
+  </div>
+
+  <div class="form-row">
+    <label for="visibility">可见性</label>
+    <select id="visibility" name="visibility">
+      {% for key, label in VISIBILITY_OPTIONS.items() %}
+        <option value="{{ key }}" {{ 'selected' if (visibility or 'public') == key }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">
+      公开：所有人可见；私密：仅作者与站主/管理员；指定可见：仅作者、管理岗与名单内用户；
+      对部分人隐藏：除名单外都可见。回复会继承主题可见性。
+    </p>
+  </div>
+
+  <div class="form-row">
+    <label for="allow_names">给谁看（用户名或昵称，逗号分隔，最多 {{ MAX_VISIBILITY_USERS }} 人）</label>
+    <input id="allow_names" name="allow_names" value="{{ allow_names or '' }}" maxlength="1000"
+           placeholder="仅「指定可见」时生效">
+  </div>
+
+  <div class="form-row">
+    <label for="deny_names">不给谁看（用户名或昵称，逗号分隔，最多 {{ MAX_VISIBILITY_USERS }} 人）</label>
+    <input id="deny_names" name="deny_names" value="{{ deny_names or '' }}" maxlength="1000"
+           placeholder="仅「对部分人隐藏」时生效">
   </div>
 
   <div class="form-row">

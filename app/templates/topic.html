@@ -13,6 +13,14 @@
   </div>
   <h1>{{ topic.title }}</h1>
   <div class="small muted" style="margin-bottom:6px">
+    <span class="badge">可见性：{{ VISIBILITY_OPTIONS.get(topic.visibility or 'public', '公开') }}</span>
+    {% if visibility_names %}
+      <span class="badge badge-muted">
+        {{ '给谁看' if topic.visibility == 'allow' else '不给谁看' }}：{{ visibility_names|join('、') }}
+      </span>
+    {% endif %}
+  </div>
+  <div class="small muted" style="margin-bottom:6px">
     {% set lic = topic.license or 'default' %}
     <span class="badge badge-muted">
       {% if lic in LICENSE_LINKS %}

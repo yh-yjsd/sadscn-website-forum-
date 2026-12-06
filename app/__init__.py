@@ -9,7 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import Config
 from .crypto import key_check_valid, key_check_value
 from .extensions import csrf, db, login_manager
-from .models import Meta, Notification, Report, User, utcnow
+from .models import Board, Meta, Notification, Report, User, utcnow
 
 __all__ = ["create_app", "db"]
 
@@ -208,6 +208,8 @@ def _register_template_helpers(app):
             "REPORT_REASONS": _reasons(),
             "LICENSE_OPTIONS": _license_options(),
             "LICENSE_LINKS": _license_links(),
+            "VISIBILITY_OPTIONS": _visibility_options(),
+            "MAX_VISIBILITY_USERS": _max_visibility_users(),
         }
 
 
@@ -227,6 +229,18 @@ def _license_links():
     from .models import LICENSE_LINKS
 
     return LICENSE_LINKS
+
+
+def _visibility_options():
+    from .models import VISIBILITY_OPTIONS
+
+    return VISIBILITY_OPTIONS
+
+
+def _max_visibility_users():
+    from .models import MAX_VISIBILITY_USERS
+
+    return MAX_VISIBILITY_USERS
 
 
 def _register_error_handlers(app):
@@ -317,4 +331,28 @@ def _ensure_schema():
     topic_columns = {row[1] for row in db.session.execute(text("PRAGMA table_info(topics)"))}
     if "license" not in topic_columns:
         db.session.execute(text("ALTER TABLE topics ADD COLUMN license TEXT"))
+    # 版块访问级别（低于 min_role 的用户看不到该版块）
+    board_columns = {row[1] for row in db.session.execute(text("PRAGMA table_info(boards)"))}
+    if "min_role" not in board_columns:
+        db.session.execute(
+            text("ALTER TABLE boards ADD COLUMN min_role TEXT DEFAULT 'member'")
+        )
+    # 帖子可见性（public/private/allow/deny，默认 public）
+    if "visibility" not in topic_columns:
+        db.session.execute(
+            text("ALTER TABLE topics ADD COLUMN visibility TEXT DEFAULT 'public'")
+        )
     db.session.commit()
+    # 初始「测试版块」：仅 admin 及以上可见，老库缺失时补上
+    if Board.query.filter_by(slug="test").first() is None:
+        if Board.query.filter_by(name="测试版块").first() is None:
+            db.session.add(
+                Board(
+                    name="测试版块",
+                    slug="test",
+                    description="仅管理员可见的测试版块",
+                    sort_order=30,
+                    min_role="admin",
+                )
+            )
+            db.session.commit()

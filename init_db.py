@@ -15,9 +15,10 @@ from app.extensions import db
 from app.models import Board, User
 
 DEFAULT_BOARDS = [
-    ("综合讨论", "general", "什么都可以聊，先读置顶", 0),
-    ("技术分享", "tech", "代码、工具、踩坑记录", 10),
-    ("公告与反馈", "notice", "站务公告与问题反馈", 20),
+    ("综合讨论", "general", "什么都可以聊，先读置顶", 0, "member"),
+    ("技术分享", "tech", "代码、工具、踩坑记录", 10, "member"),
+    ("公告与反馈", "notice", "站务公告与问题反馈", 20, "member"),
+    ("测试版块", "test", "仅管理员及以上可见的测试版块", 30, "admin"),
 ]
 
 
@@ -46,10 +47,16 @@ def main():
             print("[跳过] 站主账号已存在（id=%s）" % owner.id)
 
         created = 0
-        for name, slug, description, order in DEFAULT_BOARDS:
+        for name, slug, description, order, min_role in DEFAULT_BOARDS:
             if Board.query.filter_by(slug=slug).first() is None:
                 db.session.add(
-                    Board(name=name, slug=slug, description=description, sort_order=order)
+                    Board(
+                        name=name,
+                        slug=slug,
+                        description=description,
+                        sort_order=order,
+                        min_role=min_role,
+                    )
                 )
                 created += 1
         db.session.commit()
