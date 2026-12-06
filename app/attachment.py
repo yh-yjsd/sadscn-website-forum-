@@ -27,7 +27,7 @@ def serve(aid):
         from urllib.parse import urlparse
 
         if urlparse(referer).netloc and urlparse(referer).netloc != request.host:
-            abort(403)
+            abort(404)
 
     path = current_app.config["UPLOAD_DIR"] / att.stored_name
     try:

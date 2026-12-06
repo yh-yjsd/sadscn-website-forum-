@@ -506,11 +506,11 @@ def main():
         alice.get("/attachment/%s" % att_id).status_code == 200,
     )
     check(
-        "外站引用附件 → 403",
+        "外站引用附件 → 404",
         alice.get(
             "/attachment/%s" % att_id,
             headers={"Referer": "https://evil.example/page"},
-        ).status_code == 403,
+        ).status_code == 404,
     )
 
     upload_dir = app.config["UPLOAD_DIR"]
