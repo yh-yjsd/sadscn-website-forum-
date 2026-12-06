@@ -152,6 +152,7 @@
 {% if not readonly %}
 <details class="card">
   <summary style="cursor:pointer">插入代码卡片（HTML/CSS/JS，合计 ≤50KB，在浏览器沙箱中运行）</summary>
+  <p class="hint">创建后把 <code>[[card:编号]]</code> 粘贴到正文任意位置即可内嵌；每个帖子（含回复）最多 7 个。</p>
   <form id="codecard-form" data-topic-id="{{ topic.id }}" style="margin-top:12px">
     <div class="form-row">
       <label for="cc-html">HTML</label>

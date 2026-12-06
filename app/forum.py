@@ -20,7 +20,10 @@ from sqlalchemy.exc import IntegrityError
 
 from .extensions import db
 from .helpers import (
+    MAX_INLINE_CARDS,
     can_modify,
+    count_card_markers,
+    inline_card_ids,
     notify_mentions,
     page_arg,
     paginate,
@@ -62,6 +65,8 @@ def _valid_post_text(title=None, content=None):
         return "标题长度需在 1~%d 字之间" % TITLE_MAX
     if content is not None and not (1 <= len(content) <= CONTENT_MAX):
         return "正文长度需在 1~%d 字之间" % CONTENT_MAX
+    if content is not None and count_card_markers(content) > MAX_INLINE_CARDS:
+        return "正文最多放 %d 个代码卡片（[[card:编号]]）" % MAX_INLINE_CARDS
     return None
 
 
@@ -121,6 +126,11 @@ def topic(tid):
     pager = paginate(query, page, POSTS_PER_PAGE)
     posts = pager.items
 
+    # 正文里用 [[card:N]] 内嵌的卡片不再在底部重复展示
+    inline_ids = inline_card_ids(topic_obj.content)
+    for post_obj in posts:
+        inline_ids |= inline_card_ids(post_obj.content)
+
     post_ids = [post.id for post in posts if not post.is_deleted]
     likes = {}
     liked = set()
@@ -145,6 +155,7 @@ def topic(tid):
         .order_by(CodeCard.id.asc())
         .all()
     )
+    cards = [card for card in cards if card.id not in inline_ids]
     cards_by_post = {}
     reply_cards = (
         CodeCard.query.filter_by(topic_id=tid)
@@ -153,6 +164,8 @@ def topic(tid):
         .all()
     )
     for card in reply_cards:
+        if card.id in inline_ids:
+            continue
         cards_by_post.setdefault(card.post_id, []).append(card)
 
     is_favorited = (

@@ -548,6 +548,37 @@ def main():
     response = bob.post_json("/api/codecard", {"topic_id": topic_id, "html": "x" * 60000})
     check("代码卡片超 50KB 被拒", response.status_code == 413, response.status_code)
 
+    # ---------- 图片对齐 / 正文内嵌代码卡片 ----------
+    with app.app_context():
+        from app.helpers import render_markdown
+
+        check(
+            "图片对齐语法生效",
+            "img-align-center" in str(render_markdown("![a](/x.png){align=center}")),
+        )
+        check(
+            "未指定对齐的图片不包裹",
+            "img-align" not in str(render_markdown("![a](/x.png)")),
+        )
+
+    alice.get("/topic/%s/edit" % topic_id)
+    alice.post(
+        "/topic/%s/edit" % topic_id,
+        {"title": "量子纠缠 quantum 讨论", "content": "正文前段\n\n[[card:%s]]\n\n正文后段" % card_id},
+    )
+    page = alice.get("/topic/%s" % topic_id).data
+    check("正文可内嵌代码卡片", b"inline-card" in page)
+    check("内嵌卡片渲染为沙箱 iframe", ("/sandbox/%s" % card_id).encode() in page)
+
+    too_many = " ".join("[[card:%s]]" % card_id for _ in range(8))
+    alice.get("/topic/%s/edit" % topic_id)
+    response = alice.post(
+        "/topic/%s/edit" % topic_id,
+        {"title": "量子纠缠 quantum 讨论", "content": too_many},
+        follow_redirects=True,
+    )
+    check("超过 7 个卡片标记被拒", "最多放 7 个".encode() in response.data)
+
     # ---------- @提及通知 ----------
     bob.get("/topic/%s" % topic_id)
     response = bob.post(

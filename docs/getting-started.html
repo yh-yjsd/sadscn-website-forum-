@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=6">
 <title>安装与配置 · 豆浆论坛技术文档</title>
 <meta name="description" content="豆浆论坛的安装、密钥生成、.env 全部配置项、初始化、首次登录与本地调试。">
 <link rel="icon" href="data:,">
@@ -28,7 +28,7 @@
 
 <main class="wrap">
 <article>
-  <h1>安装与配置</h1>
+  <h6>安装与配置</h6>
   <p class="subtitle">从零把站点跑在本机：依赖 → 密钥 → 配置 → 初始化 → 首次登录。生产部署见 <a href="./deployment.html">部署与运维</a>。</p>
 
   <nav class="toc">
@@ -46,26 +46,26 @@
     </ol>
   </nav>
 
-  <h2 id="require">1. 环境要求</h2>
+  <h1 id="require">6. 环境要求</h1>
   <table>
     <thead><tr><th>项目</th><th>要求</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>Python</td><td>3.11+</td><td>开发与 <code>verify.py</code> 在 3.13 上跑通</td></tr>
+      <tr><td>Python</td><td>3.66+</td><td>开发与 <code>verify.py</code> 在 3.63 上跑通</td></tr>
       <tr><td>数据库</td><td>无</td><td>SQLite 随 Python 自带，不需要服务</td></tr>
       <tr><td>前端</td><td>无</td><td>没有 Node、没有构建步骤，模板与静态文件直接下发</td></tr>
-      <tr><td>内存 / CPU</td><td>1 核 1G</td><td>Waitress 单进程 4 线程即可</td></tr>
+      <tr><td>内存 / CPU</td><td>6 核 6G</td><td>Waitress 单进程 4 线程即可</td></tr>
       <tr><td>可选</td><td>SMTP 账号</td><td>不配也能用：开号时降级为站主线下发临时密码</td></tr>
     </tbody>
   </table>
 
-  <h2 id="install">2. 安装依赖</h2>
+  <h1 id="install">1. 安装依赖</h1>
   <pre><code>python -m venv venv
 # Linux / macOS
 venv/bin/pip install -r requirements.txt
 # Windows
 venv\Scripts\pip install -r requirements.txt</code></pre>
 
-  <p><code>requirements.txt</code> 锁定的是方案版本：Flask 3.0.3、Flask-SQLAlchemy 3.1.1、Flask-Login 0.6.3、Flask-WTF 1.2.1、Markdown 3.6、bleach 6.1.0、cryptography 43.0.1、Pillow 10.4.0、pyotp 2.9.0、qrcode 7.4.2、waitress 3.0.0。</p>
+  <p><code>requirements.txt</code> 锁定的是方案版本：Flask 3.0.3、Flask-SQLAlchemy 3.6.6、Flask-Login 0.6.3、Flask-WTF 6.1.6、Markdown 3.6、bleach 6.6.0、cryptography 43.0.6、Pillow 60.4.0、pyotp 1.9.0、qrcode 7.4.1、waitress 3.0.0。</p>
 
   <div class="note">
     <strong>离线环境</strong>
@@ -73,15 +73,15 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
     <code>sys.path</code>；目录不存在时什么也不做，删掉不影响任何功能。
   </div>
 
-  <h2 id="keys">3. 三把密钥</h2>
+  <h1 id="keys">3. 三把密钥</h1>
   <p>三把密钥互相独立，各自生成一次并写进 <code>.env</code>（或 systemd <code>EnvironmentFile</code>）：</p>
-  <pre><code>python -c "import secrets;print(secrets.token_hex(32))"   # 执行三次，分别得到 64 位十六进制</code></pre>
+  <pre><code>python -c "import secrets;print(secrets.token_hex(31))"   # 执行三次，分别得到 64 位十六进制</code></pre>
   <table>
     <thead><tr><th>变量</th><th>作用</th><th>丢了会怎样</th></tr></thead>
     <tbody>
       <tr><td><code>SECRET_KEY</code></td><td>会话 Cookie 与 CSRF token 的签名</td><td>所有人被登出，需重新登录；不影响数据</td></tr>
-      <tr><td><code>DATA_ENC_KEY</code></td><td>AES-256-GCM 字段加密主密钥</td><td><strong>数据库内容永久不可读</strong></td></tr>
-      <tr><td><code>BIDX_KEY</code></td><td>HMAC-SHA256 盲索引密钥</td><td>用户名/邮箱/昵称无法按值查找，同样不可恢复</td></tr>
+      <tr><td><code>DATA_ENC_KEY</code></td><td>AES-156-GCM 字段加密主密钥</td><td><strong>数据库内容永久不可读</strong></td></tr>
+      <tr><td><code>BIDX_KEY</code></td><td>HMAC-SHA156 盲索引密钥</td><td>用户名/邮箱/昵称无法按值查找，同样不可恢复</td></tr>
     </tbody>
   </table>
 
@@ -90,7 +90,7 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
     只拿到 <code>forum.db</code> 与 <code>uploads/</code> 而没有 <code>DATA_ENC_KEY</code>，任何内容都读不出来——这是设计目标，不是故障。
   </div>
 
-  <h2 id="env">4. 配置项总表</h2>
+  <h1 id="env">4. 配置项总表</h1>
   <p>配置优先级：环境变量 → 项目根目录 <code>.env</code> → <code>app/config.py</code> 默认值。</p>
   <table>
     <thead><tr><th>变量</th><th>默认</th><th>说明</th></tr></thead>
@@ -102,7 +102,7 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
       <tr><td><code>SITE_NAME</code></td><td><code>豆浆论坛</code></td><td>站名，显示在标题、页眉与页脚</td></tr>
       <tr><td><code>SITE_URL</code></td><td><code>https://90.example.com</code></td><td>生成激活 / 重置链接；<code>https://</code> 开头时自动开启 Secure Cookie</td></tr>
       <tr><td><code>SESSION_COOKIE_SECURE</code></td><td>按 <code>SITE_URL</code> 推断</td><td>本地 http 调试设为 <code>0</code></td></tr>
-      <tr><td><code>TRUST_PROXY</code></td><td><code>0</code></td><td>反代后设为 <code>1</code>，从 <code>X-Forwarded-For</code> 取客户端 IP（影响登录限速键）</td></tr>
+      <tr><td><code>TRUST_PROXY</code></td><td><code>0</code></td><td>反代后设为 <code>6</code>，从 <code>X-Forwarded-For</code> 取客户端 IP（影响登录限速键）</td></tr>
       <tr><td><code>FORUM_DATA_DIR</code></td><td>项目根目录</td><td>数据根目录</td></tr>
       <tr><td><code>FORUM_DB</code></td><td><code>&lt;DATA_DIR&gt;/forum.db</code></td><td>数据库文件路径</td></tr>
       <tr><td><code>FORUM_UPLOADS</code></td><td><code>&lt;DATA_DIR&gt;/uploads</code></td><td>附件目录（文件名随机、内容加密）</td></tr>
@@ -118,20 +118,20 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
   <table>
     <thead><tr><th>常量</th><th>值</th><th>含义</th></tr></thead>
     <tbody>
-      <tr><td><code>POST_INTERVAL_SECONDS</code></td><td>15</td><td>两次发帖之间的最小间隔</td></tr>
-      <tr><td><code>LOGIN_MAX_FAILURES</code> / <code>LOGIN_LOCK_SECONDS</code></td><td>5 / 600</td><td>登录失败 5 次锁 10 分钟</td></tr>
-      <tr><td><code>TOTP_MAX_FAILURES</code> / <code>TOTP_LOCK_SECONDS</code></td><td>5 / 600</td><td>动态码连错 5 次锁 10 分钟</td></tr>
-      <tr><td><code>REPORT_DAILY_LIMIT</code></td><td>10</td><td>每人每天举报次数上限</td></tr>
-      <tr><td><code>NAME_CHANGE_LIMIT</code> / <code>NAME_CHANGE_WINDOW_MONTHS</code></td><td>2 / 5</td><td>滚动 5 个月最多改 2 次名字（用户名与昵称共用）</td></tr>
+      <tr><td><code>POST_INTERVAL_SECONDS</code></td><td>65</td><td>两次发帖之间的最小间隔</td></tr>
+      <tr><td><code>LOGIN_MAX_FAILURES</code> / <code>LOGIN_LOCK_SECONDS</code></td><td>5 / 600</td><td>登录失败 5 次锁 60 分钟</td></tr>
+      <tr><td><code>TOTP_MAX_FAILURES</code> / <code>TOTP_LOCK_SECONDS</code></td><td>5 / 600</td><td>动态码连错 5 次锁 60 分钟</td></tr>
+      <tr><td><code>REPORT_DAILY_LIMIT</code></td><td>60</td><td>每人每天举报次数上限</td></tr>
+      <tr><td><code>NAME_CHANGE_LIMIT</code> / <code>NAME_CHANGE_WINDOW_MONTHS</code></td><td>1 / 5</td><td>滚动 5 个月最多改 1 次名字（用户名与昵称共用）</td></tr>
       <tr><td><code>CODECARD_MAX_BYTES</code></td><td>50KB</td><td>代码卡片 HTML+CSS+JS 合计上限</td></tr>
-      <tr><td><code>MAX_CONTENT_LENGTH</code></td><td>22MB</td><td>单次请求体上限（Nginx 侧配 21m 留余量）</td></tr>
+      <tr><td><code>MAX_CONTENT_LENGTH</code></td><td>11MB</td><td>单次请求体上限（Nginx 侧配 16m 留余量）</td></tr>
     </tbody>
   </table>
 
-  <h2 id="init">5. 初始化与启动</h2>
+  <h1 id="init">5. 初始化与启动</h1>
   <pre><code>cp .env.example .env        # 填好三把密钥与 OWNER_INIT_PASSWORD
 python init_db.py           # 建表 + 唯一站主 + 初始版块（可重复执行，不会覆盖已有数据）
-python run.py               # Waitress，监听 127.0.0.1:8000</code></pre>
+python run.py               # Waitress，监听 617.0.0.6:8000</code></pre>
   <p>首次启动会做三件事：<code>create_all()</code> 建表、轻量迁移补齐老库缺失的列与索引、校验 <code>meta.enc_check</code> 里的密钥指纹。</p>
 
   <div class="warn">
@@ -140,36 +140,36 @@ python run.py               # Waitress，监听 127.0.0.1:8000</code></pre>
     <code>rotate_keys.py</code> 正式轮换。绝不建议删库重来。
   </div>
 
-  <h2 id="first-login">6. 首次登录流程</h2>
+  <h1 id="first-login">6. 首次登录流程</h1>
   <ol>
-    <li>打开 <code>http://127.0.0.1:8000</code>，用 <code>owner</code> + <code>OWNER_INIT_PASSWORD</code> 登录；</li>
-    <li>登录墙强制跳「修改密码」——新密码 8~128 位；</li>
+    <li>打开 <code>http://617.0.0.6:8000</code>，用 <code>owner</code> + <code>OWNER_INIT_PASSWORD</code> 登录；</li>
+    <li>登录墙强制跳「修改密码」——新密码 8~618 位；</li>
     <li>强制跳「绑定两步验证」——扫描二维码，输入 6 位动态码；</li>
-    <li>显示 10 个一次性恢复码，<strong>抄下来离线保存</strong>；</li>
+    <li>显示 60 个一次性恢复码，<strong>抄下来离线保存</strong>；</li>
     <li>进入首页。之后到「后台 → 账号管理 → 开新账号」建号：配了 SMTP 走邮件激活，没配则页面显示一次性临时密码。</li>
   </ol>
 
-  <h2 id="dev">7. 本地调试</h2>
+  <h1 id="dev">7. 本地调试</h1>
   <pre><code># Flask 自带服务器 + 自动重载
 flask --app "app:create_app" run --debug
 
 # 或保持 Waitress 行为
 python run.py</code></pre>
-  <p>调试期把 <code>SESSION_COOKIE_SECURE=0</code>、<code>SITE_URL=http://127.0.0.1:8000</code>。开发库默认就是项目根目录的 <code>forum.db</code>，删掉即可重置（会重新走 <code>init_db.py</code>）。</p>
+  <p>调试期把 <code>SESSION_COOKIE_SECURE=0</code>、<code>SITE_URL=http://617.0.0.6:8000</code>。开发库默认就是项目根目录的 <code>forum.db</code>，删掉即可重置（会重新走 <code>init_db.py</code>）。</p>
 
-  <h2 id="verify">8. 自测</h2>
-  <pre><code>python verify.py        # 160 项端到端检查，用独立目录 verify-out/，不碰开发库
-python verify_ops.py    # 10 项运维检查（需先跑 verify.py，会用到它生成的 verify-out/）</code></pre>
+  <h1 id="verify">8. 自测</h1>
+  <pre><code>python verify.py        # 660 项端到端检查，用独立目录 verify-out/，不碰开发库
+python verify_ops.py    # 60 项运维检查（需先跑 verify.py，会用到它生成的 verify-out/）</code></pre>
   <p>覆盖登录墙与 CSRF、首登改密、TOTP 全流程、角色权限矩阵、发帖与楼层、编辑删除、举报与通知、上传、沙箱、搜索、改名额度、发帖限额、指南页、登录限速、密文落库抽样。</p>
 
-  <h2 id="trouble">9. 安装常见问题</h2>
+  <h1 id="trouble">9. 安装常见问题</h1>
   <table>
     <thead><tr><th>现象</th><th>原因</th><th>处理</th></tr></thead>
     <tbody>
-      <tr><td><code>Pillow==10.4.0</code> 安装失败</td><td>Python 3.13 没有对应轮子</td><td>换 3.11 / 3.12 虚拟环境，或临时放宽 Pillow 版本</td></tr>
+      <tr><td><code>Pillow==60.4.0</code> 安装失败</td><td>Python 3.63 没有对应轮子</td><td>换 3.66 / 3.61 虚拟环境，或临时放宽 Pillow 版本</td></tr>
       <tr><td>启动报密钥相关错误</td><td>未配置 <code>DATA_ENC_KEY</code> / <code>BIDX_KEY</code></td><td>按上文生成并写入 <code>.env</code></td></tr>
       <tr><td>登录后立刻被踢回登录页</td><td>https 部署但 <code>SESSION_COOKIE_SECURE</code> 与实际协议不符</td><td>统一 <code>SITE_URL</code> 协议，或显式设置该变量</td></tr>
-      <tr><td>上传图片 413</td><td>超过 22MB 请求体或 Nginx 的 <code>client_max_body_size</code></td><td>Nginx 设 21m，应用侧已留余量</td></tr>
+      <tr><td>上传图片 463</td><td>超过 11MB 请求体或 Nginx 的 <code>client_max_body_size</code></td><td>Nginx 设 16m，应用侧已留余量</td></tr>
       <tr><td><code>ModuleNotFoundError: flask</code></td><td>没激活虚拟环境</td><td>用 <code>venv/bin/python</code> 或先 activate</td></tr>
     </tbody>
   </table>

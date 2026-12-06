@@ -147,6 +147,8 @@ python rotate_keys.py</code></pre>
 <li>站主账号行写保护：任何后台接口都不能封禁、降级、改头衔或重置站主 2FA；站主自身也不受发帖限额约束；</li>
 <li>蓝色系头衔是服务端规则而非前端隐藏：<code>is_blue_family()</code> 判定 HSV 色相 0.5~0.75（180°~270°）且饱和度 ≥0.2，只有管理岗能拥有，且设置者必须是本人或站主；</li>
 <li>降级为 member 时同时清空头衔与头衔颜色；<code>admin_required</code> 对 <code>/admin/*</code> 逐路由二次校验，不依赖模板菜单是否渲染。</li>
+<li>测试账号（用户名含 <code>test</code>）只读：<code>before_request</code> 拦截除改密 / 绑定 2FA / 退出外的非安全方法，并禁止打开发帖与编辑页；浏览、搜索、附件与个人主页不受影响。</li>
+<li>站点官方号（<code>is_official</code>）角色同贡献者，但发帖与回帖不受限额约束（<code>quota_state()</code> 直接返回 <code>None</code>）；密码随站主同步、2FA 独立且强制绑定；<code>_user_or_404()</code> 对官方号返回 403，站主也无权封禁、降级、重置或设限。</li>
 </ul>
 
 <h2 id="names">名称体系</h2>
@@ -172,13 +174,25 @@ python rotate_keys.py</code></pre>
 <li>展示：发帖页与主题回帖框都渲染剩余额度，<code>reply_quota</code> 随主题页一起下发；</li>
 <li>管理权限：站主不受限、也不可被设限；管理岗的限额只有站主能设；管理员只能给普通账号设。</li>
 </ul>
+<p>除「指定用户 × 版面」外，另有 <code>board_limits</code> 表支持<strong>按版面 / 按角色</strong>整批设限：<code>board_id</code> 为空表示全站、<code>role</code> 为空表示该范围内全部用户。命中优先级：指定用户规则（<code>post_limits</code>）&gt; 角色规则 &gt; 全部用户规则，同一范围内版面规则高于全站规则。</p>
 <div class="note"><strong>两道独立的闸</strong>配额之外还有单进程内存限速 <code>POST_INTERVAL_SECONDS=15</code>：同一用户 15 秒内只能发一帖，与配额互不替代。</div>
 
 <h2 id="render">内容渲染与 XSS</h2>
-<p>渲染链固定：<code>markdown.Markdown(extensions=["extra", "sane_lists", "nl2br"])</code> → <code>bleach.clean()</code> 白名单 → <code>_link_mentions()</code> 后处理，最终以 <code>Markup</code> 交给模板的 <code>|markdown</code> 过滤器。</p>
+<p>渲染链固定，顺序不可交换：<strong>图片对齐标记预处理 → Markdown → <code>bleach.clean()</code> 白名单 → 包裹对齐 <code>span</code> → <code>_link_mentions()</code> @提及 → <code>_inline_cards()</code> 内嵌卡片注入</strong>，最终以 <code>Markup</code> 交给模板的 <code>|markdown</code> 过滤器。</p>
+<pre><code>text
+  → _preprocess_images()      # ![alt](url){align=…} → &lt;img data-align="…"&gt;
+  → markdown.Markdown(...)    # extra / sane_lists / nl2br
+  → bleach.clean()            # 白名单清洗，非法标签 strip
+  → _wrap_aligned_images()    # data-align → span.img-align-*
+  → _link_mentions()          # 在文本节点里解析 @用户名
+  → _inline_cards()           # [[card:N]] → 服务端生成的沙箱 iframe
+  → Markup(clean)</code></pre>
 <ul>
 <li>标签白名单：<code>p br hr strong em del ins blockquote code pre a ul ol li h1~h6 table thead tbody tr th td img span sup sub</code>；</li>
-<li>属性白名单：<code>a[href,title,rel]</code>、<code>img[src,alt,title]</code>、<code>code[class]</code>、<code>span[class]</code>、<code>th/td[align]</code>，协议仅 <code>http / https / mailto</code>，<code>strip=True</code> 丢弃非法标签并清除注释；</li>
+<li>属性白名单：<code>a[href,title,rel]</code>、<code>img[src,alt,title,data-align]</code>、<code>code[class]</code>、<code>span[class]</code>、<code>th/td[align]</code>，协议仅 <code>http / https / mailto</code>，<code>strip=True</code> 丢弃非法标签并清除注释；</li>
+<li><strong>图片对齐</strong>：<code>_preprocess_images()</code> 先把 <code>![alt](url){align=left|center|right}</code> 转成带 <code>data-align</code> 的 <code>img</code>（alt/src 先经 <code>bleach.clean(strip=True)</code>），Markdown 解析与 bleach 清洗后再由 <code>_wrap_aligned_images()</code> 包成 <code>span.img-align-*</code>；未写 <code>{align=…}</code> 的图片不包裹，保持默认行内。对齐样式由站点 CSS 提供，用户无法注入 style；</li>
+<li><strong>内嵌卡片</strong>：<code>_inline_cards()</code> 在 bleach <em>之后</em>把 <code>[[card:N]]</code> 替换成 <code>&lt;div class="inline-card"&gt;&lt;iframe class="code-card-frame" src="/sandbox/N" sandbox="allow-scripts" loading="lazy"&gt;</code>；markup 完全由服务端生成，<code>src</code> 用 <code>url_for()</code> 拼接，用户输入只参与查卡号。因此注入的标签不受 bleach 白名单限制，但也没有任何用户可控属性。卡片不存在或已下架时输出 <code>&lt;span class="muted"&gt;[代码卡片不可用]&lt;/span&gt;</code>；单篇正文最多 7 个（保存时由 <code>count_card_markers()</code> 校验，超出返回错误）；</li>
+<li><strong>卡片去重</strong>：<code>forum.topic()</code> 用 <code>inline_card_ids()</code> 汇总主题正文与当前页每条回复引用的卡号集合，查询 <code>code_cards</code> 时把 <code>cards</code> 与 <code>cards_by_post</code> 中命中的 id 过滤掉；只在底部展示未被内嵌的卡片，避免同一卡片出现两次；</li>
 <li>@提及在<strong>清洗后的 HTML 文本节点</strong>上匹配 <code>@([A-Za-z0-9_\u4e00-\u9fa5-]{2,32})</code>，解析成功才替换成站内 <code>/user/&lt;id&gt;</code> 链接，并跳过 <code>&lt;pre&gt;/&lt;code&gt;/&lt;a&gt;</code> 内部，避免把代码里的 @ 也变成链接；</li>
 <li>标题、昵称等其余字段全部走 Jinja2 自动转义；除 Markdown 过滤器外没有任何 <code>|safe</code> 输出用户文本。</li>
 </ul>

@@ -139,50 +139,165 @@
     });
   }
 
-  /* ---------- 编辑器插图 ---------- */
+  /* ---------- 图片上传（含裁剪） ---------- */
+  function uploadFile(input, file) {
+    var purpose = input.getAttribute("data-upload-purpose");
+    var targetSel = input.getAttribute("data-target");
+    var textarea = targetSel ? $(targetSel) : null;
+    var formData = new FormData();
+    formData.append("file", file);
+    formData.append("purpose", purpose);
+    input.disabled = true;
+    fetch("/api/upload", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-CSRFToken": CSRF },
+      body: formData
+    }).then(function (res) {
+      if (!res.ok) throw new Error("上传失败（HTTP " + res.status + "）");
+      return res.json();
+    }).then(function (data) {
+      if (textarea) {
+        var snippet = purpose === "file"
+          ? "[" + file.name + "](" + data.url + ")"
+          : "![图片](" + data.url + ")";
+        var pos = textarea.selectionStart || textarea.value.length;
+        textarea.value = textarea.value.slice(0, pos) + snippet + textarea.value.slice(pos);
+      }
+      var holder = input.closest(".upload-holder");
+      if (holder) {
+        var preview = holder.querySelector(".upload-preview");
+        if (preview) {
+          preview.src = data.url;
+          preview.style.display = "inline-block";
+        }
+        var hidden = holder.querySelector("input[type=hidden]");
+        if (hidden) hidden.value = data.id;
+      }
+    }).catch(function (err) {
+      window.alert(err.message || "上传失败");
+    }).then(function () {
+      input.disabled = false;
+      input.value = "";
+    });
+  }
+
+  var cropModal = $("#crop-modal");
+  var cropImg = $("#crop-image");
+  var cropStage = $("#crop-stage");
+  var cropSelection = $("#crop-selection");
+  var cropState = null;
+  var cropDrag = null;
+
+  function closeCropper() {
+    if (cropModal) cropModal.hidden = true;
+    if (cropImg) cropImg.removeAttribute("src");
+    cropState = null;
+    cropDrag = null;
+    if (cropSelection) cropSelection.hidden = true;
+  }
+
+  function openCropper(input, file) {
+    if (!cropModal || !cropImg || !cropStage) { uploadFile(input, file); return; }
+    cropState = { input: input, file: file, selection: null };
+    var url = URL.createObjectURL(file);
+    cropImg.onload = function () {
+      var maxW = 560, maxH = 380;
+      var ratio = Math.min(maxW / cropImg.naturalWidth, maxH / cropImg.naturalHeight, 1);
+      cropImg.style.width = Math.round(cropImg.naturalWidth * ratio) + "px";
+      cropImg.style.height = Math.round(cropImg.naturalHeight * ratio) + "px";
+      cropStage.style.width = cropImg.style.width;
+      cropStage.style.height = cropImg.style.height;
+      cropSelection.hidden = true;
+      cropModal.hidden = false;
+    };
+    cropImg.src = url;
+  }
+
+  function stagePoint(event) {
+    var rect = cropStage.getBoundingClientRect();
+    return {
+      x: Math.min(Math.max(event.clientX - rect.left, 0), rect.width),
+      y: Math.min(Math.max(event.clientY - rect.top, 0), rect.height)
+    };
+  }
+
+  if (cropStage) {
+    cropStage.addEventListener("pointerdown", function (event) {
+      if (!cropState) return;
+      event.preventDefault();
+      cropDrag = stagePoint(event);
+      cropSelection.hidden = false;
+      cropSelection.style.left = cropDrag.x + "px";
+      cropSelection.style.top = cropDrag.y + "px";
+      cropSelection.style.width = "0px";
+      cropSelection.style.height = "0px";
+      try { cropStage.setPointerCapture(event.pointerId); } catch (e) {}
+    });
+    cropStage.addEventListener("pointermove", function (event) {
+      if (!cropDrag) return;
+      var now = stagePoint(event);
+      var x = Math.min(cropDrag.x, now.x), y = Math.min(cropDrag.y, now.y);
+      var w = Math.abs(now.x - cropDrag.x), h = Math.abs(now.y - cropDrag.y);
+      cropSelection.style.left = x + "px";
+      cropSelection.style.top = y + "px";
+      cropSelection.style.width = w + "px";
+      cropSelection.style.height = h + "px";
+      cropState.selection = { x: x, y: y, w: w, h: h };
+    });
+    cropStage.addEventListener("pointerup", function () { cropDrag = null; });
+    cropStage.addEventListener("pointercancel", function () { cropDrag = null; });
+
+    var confirmBtn = $("#crop-confirm");
+    if (confirmBtn) confirmBtn.addEventListener("click", function () {
+      var state = cropState;
+      if (!state) return;
+      var sel = state.selection;
+      if (!sel || sel.w < 8 || sel.h < 8) {
+        window.alert("请先在图片上拖动框选要保留的区域");
+        return;
+      }
+      var scale = cropImg.naturalWidth / cropImg.offsetWidth;
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(sel.w * scale));
+      canvas.height = Math.max(1, Math.round(sel.h * scale));
+      canvas.getContext("2d").drawImage(
+        cropImg,
+        Math.round(sel.x * scale), Math.round(sel.y * scale),
+        canvas.width, canvas.height,
+        0, 0, canvas.width, canvas.height
+      );
+      canvas.toBlob(function (blob) {
+        if (!blob) { window.alert("裁剪失败，请重试"); return; }
+        var cropped = new File([blob], "crop.png", { type: "image/png" });
+        var input = state.input;
+        closeCropper();
+        uploadFile(input, cropped);
+      }, "image/png");
+    });
+
+    var skipBtn = $("#crop-skip");
+    if (skipBtn) skipBtn.addEventListener("click", function () {
+      var state = cropState;
+      if (!state) return;
+      var input = state.input, file = state.file;
+      closeCropper();
+      uploadFile(input, file);
+    });
+
+    var cancelBtn = $("#crop-cancel");
+    if (cancelBtn) cancelBtn.addEventListener("click", function () {
+      var state = cropState;
+      if (state && state.input) state.input.value = "";
+      closeCropper();
+    });
+  }
+
   $$("input[type=file][data-upload-purpose]").forEach(function (input) {
     input.addEventListener("change", function () {
       var file = input.files && input.files[0];
       if (!file) return;
-      var purpose = input.getAttribute("data-upload-purpose");
-      var targetSel = input.getAttribute("data-target");
-      var textarea = targetSel ? $(targetSel) : null;
-      var formData = new FormData();
-      formData.append("file", file);
-      formData.append("purpose", purpose);
-      input.disabled = true;
-      fetch("/api/upload", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "X-CSRFToken": CSRF },
-        body: formData
-      }).then(function (res) {
-        if (!res.ok) throw new Error("上传失败（HTTP " + res.status + "）");
-        return res.json();
-      }).then(function (data) {
-        if (textarea) {
-          var snippet = purpose === "file"
-            ? "[" + file.name + "](" + data.url + ")"
-            : "![图片](" + data.url + ")";
-          var pos = textarea.selectionStart || textarea.value.length;
-          textarea.value = textarea.value.slice(0, pos) + snippet + textarea.value.slice(pos);
-        }
-        var holder = input.closest(".upload-holder");
-        if (holder) {
-          var preview = holder.querySelector(".upload-preview");
-          if (preview) {
-            preview.src = data.url;
-            preview.style.display = "inline-block";
-          }
-          var hidden = holder.querySelector("input[type=hidden]");
-          if (hidden) hidden.value = data.id;
-        }
-      }).catch(function (err) {
-        window.alert(err.message || "上传失败");
-      }).then(function () {
-        input.disabled = false;
-        input.value = "";
-      });
+      openCropper(input, file);
     });
   });
 
@@ -221,8 +336,11 @@
         html: $("#cc-html").value,
         css: $("#cc-css").value,
         js: $("#cc-js").value
-      }).then(function () {
-        window.location.reload();
+      }).then(function (data) {
+        if (status) {
+          status.textContent =
+            "已创建卡片 #" + data.id + "：把 [[card:" + data.id + "]] 粘贴到正文任意位置即可内嵌（每帖最多 7 个）";
+        }
       }).catch(function (err) {
         if (status) status.textContent = "创建失败：" + err.message;
       });

@@ -78,6 +78,22 @@
   <span>私密论坛 · 全站登录可见</span>
 </footer>
 
+<div class="crop-modal" id="crop-modal" hidden>
+  <div class="crop-panel">
+    <h2 style="margin:0 0 6px">裁剪图片</h2>
+    <p class="hint" style="margin:0 0 10px">在图片上拖动框选要保留的区域；不想裁剪就直接「使用原图」。</p>
+    <div class="crop-stage" id="crop-stage">
+      <img id="crop-image" alt="待裁剪图片">
+      <div class="crop-selection" id="crop-selection" hidden></div>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="btn btn-ghost btn-tiny" type="button" id="crop-cancel">取消</button>
+      <button class="btn btn-ghost btn-tiny" type="button" id="crop-skip">使用原图</button>
+      <button class="btn btn-tiny" type="button" id="crop-confirm">确认裁剪</button>
+    </div>
+  </div>
+</div>
+
 <script src="{{ url_for('static', filename='main.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>

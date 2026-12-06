@@ -35,7 +35,7 @@ ALLOWED_TAGS = [
 ]
 ALLOWED_ATTRS = {
     "a": ["href", "title", "rel"],
-    "img": ["src", "alt", "title"],
+    "img": ["src", "alt", "title", "data-align"],
     "code": ["class"],
     "span": ["class"],
     "th": ["align"],
@@ -87,12 +87,72 @@ def _link_mentions(html):
     return "".join(out)
 
 
+IMG_ALIGN_RE = re.compile(r"!\[([^\]]*)\]\((\S+?)\)\{align=(left|center|right)\}")
+IMG_ALIGN_TAG_RE = re.compile(r"<img([^>]*?)\sdata-align=\"(left|center|right)\"([^>]*?)>")
+INLINE_CARD_RE = re.compile(r"\[\[card:(\d+)\]\]")
+MAX_INLINE_CARDS = 7
+
+
+def count_card_markers(text):
+    """统计正文里 [[card:N]] 标记数量（发帖/编辑时校验上限）。"""
+    return len(INLINE_CARD_RE.findall(text or ""))
+
+
+def inline_card_ids(text):
+    """正文里引用到的卡片 id 集合（用于避免底部重复展示）。"""
+    return {int(value) for value in INLINE_CARD_RE.findall(text or "")}
+
+
+def _preprocess_images(text):
+    """把 ![alt](url){align=center} 转成带 data-align 的 img，交给后面统一包裹。"""
+
+    def repl(match):
+        alt = bleach.clean(match.group(1), tags=[], strip=True)
+        src = bleach.clean(match.group(2), tags=[], strip=True)
+        return '<img src="%s" alt="%s" data-align="%s">' % (src, alt, match.group(3))
+
+    return IMG_ALIGN_RE.sub(repl, text)
+
+
+def _wrap_aligned_images(html):
+    """把 data-align 的图片包成 span，交给 CSS 控制居中/靠左/靠右。"""
+
+    def repl(match):
+        align = match.group(2)
+        rest = (match.group(1) + " " + match.group(3)).strip()
+        return '<span class="img-align-%s"><img %s></span>' % (align, rest)
+
+    return IMG_ALIGN_TAG_RE.sub(repl, html)
+
+
+def _inline_cards(html, limit=MAX_INLINE_CARDS):
+    """把 [[card:N]] 渲染成沙箱 iframe；超过上限的标记原样保留。"""
+    from .models import CodeCard
+
+    used = {"count": 0}
+
+    def repl(match):
+        if used["count"] >= limit:
+            return match.group(0)
+        used["count"] += 1
+        card = db.session.get(CodeCard, int(match.group(1)))
+        if card is None or card.is_disabled:
+            return '<span class="muted">[代码卡片不可用]</span>'
+        return (
+            '<div class="inline-card"><iframe class="code-card-frame" src="%s"'
+            ' sandbox="allow-scripts" loading="lazy" title="代码卡片"></iframe></div>'
+            % url_for("forum.sandbox", cid=card.id)
+        )
+
+    return INLINE_CARD_RE.sub(repl, html)
+
+
 def render_markdown(text):
-    """Markdown → 白名单 HTML（含 @提及 链接）。返回 Markup 供模板直接输出。"""
+    """Markdown → 白名单 HTML（含 @提及、图片对齐、内嵌代码卡片）。"""
     if not text:
         return Markup("")
     _MD.reset()
-    raw_html = _MD.convert(text)
+    raw_html = _MD.convert(_preprocess_images(text))
     clean = bleach.clean(
         raw_html,
         tags=ALLOWED_TAGS,
@@ -101,7 +161,10 @@ def render_markdown(text):
         strip=True,
         strip_comments=True,
     )
-    return Markup(_link_mentions(clean))
+    clean = _wrap_aligned_images(clean)
+    clean = _link_mentions(clean)
+    clean = _inline_cards(clean)
+    return Markup(clean)
 
 
 def excerpt(text, limit=120):
