@@ -178,7 +178,7 @@ def topic(tid):
         my_reports=my_reports,
         can_modify=can_modify,
         reasons=REPORT_REASONS,
-        reply_quota=quota_state(current_user.id, topic_obj.board_id),
+        reply_quota=quota_state(current_user, topic_obj.board_id),
     )
 
 
@@ -215,9 +215,9 @@ def new_topic():
             return render_template(
                 "new_topic.html", boards=boards, selected=slug, title=title,
                 content=content, draft=None,
-                quota=quota_state(current_user.id, board_obj.id),
+                quota=quota_state(current_user, board_obj.id),
             )
-        blocked = block_message(quota_state(current_user.id, board_obj.id), "发帖")
+        blocked = block_message(quota_state(current_user, board_obj.id), "发帖")
         if blocked:
             flash(blocked, "error")
             return redirect(url_for("forum.new_topic", board=board_obj.slug))
@@ -252,7 +252,7 @@ def new_topic():
         title=(draft.title if draft else ""),
         content=(draft.content if draft else ""),
         draft=draft,
-        quota=quota_state(current_user.id, _board_id_by_slug(selected)),
+        quota=quota_state(current_user, _board_id_by_slug(selected)),
     )
 
 
@@ -279,7 +279,7 @@ def reply(tid):
     if error:
         flash(error, "error")
         return redirect(url_for("forum.topic", tid=tid))
-    blocked = block_message(quota_state(current_user.id, topic_obj.board_id), "回复")
+    blocked = block_message(quota_state(current_user, topic_obj.board_id), "回复")
     if blocked:
         flash(blocked, "error")
         return redirect(url_for("forum.topic", tid=tid))

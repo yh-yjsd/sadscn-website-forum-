@@ -44,6 +44,8 @@
           <img class="avatar" width="26" height="26" src="{{ url_for('static', filename='default-avatar.svg') }}" alt="头像">
         {% endif %}
         <span class="me-name" title="@{{ current_user.username }}">{{ current_user.display_name }}</span>
+        {% if current_user.is_official %}<span class="badge">官方</span>{% endif %}
+        {% if current_user.is_test_account %}<span class="badge badge-muted">只读</span>{% endif %}
         {% if current_user.can_have_title and current_user.title %}
           <span class="title-badge" style="color:{{ current_user.title_color or '#8a8f98' }}">{{ current_user.title }}</span>
         {% endif %}

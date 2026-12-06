@@ -179,6 +179,8 @@ docs/
   assets/          site.css / site.js（无构建、无外部 CDN）
   CNAME            自定义域名 docs90.sadscn.com
 init_db.py        建表 + 站主 + 初始版块
+init_official.py  创建站点官方号 admin（密码同站主、2FA 独立）
+announce.py       以官方号在公告版发一条通知（发版时由部署脚本调用）
 run.py            Waitress 启动
 bootstrap.py      本地 .deps/ 引导（可选，不存在时无副作用）
 rotate_keys.py    密钥在线轮换（全量重加密 + 盲索引重建 + 上传文件重加密）
@@ -241,14 +243,29 @@ check_docs.py     文档站自检：内部链接、标签闭合、样式脚本�
 
 ### 发帖限额
 
-管理员可在「后台 → 发帖限额」为某用户设置：
+限额分两层，管理员在「后台 → 发帖限额」设置：
 
-- 粒度：某版面（或全站兜底）；
+**① 按用户**（`post_limits`）：某人在某版面 / 全站，窗口内最多几帖。
+**② 按版面 / 角色**（`board_limits`）：整版对所有人、或整版对某个角色、或全站对某个角色。
+
 - 参数：时间窗（1 分钟 ~ 90 天）+ 窗内最多几帖（1 ~ 10000）；
 - 计数：主题 + 回复，**含已软删除内容**（删帖不能重置额度）；
-- 优先级：版面规则 > 全站规则；停用即回落；
+- 优先级：指定用户 > 角色规则 > 全部用户；版面规则 > 全站规则；停用即回落；
 - 拦截：发主题 / 回帖时校验，提示规则与"预计何时可再发"；发帖页与回帖框显示剩余额度；
+- 豁免：**站点官方号不受任何限额约束**；
 - 权限：管理员可设普通账号，管理岗与站主只有站主能设，站主自身不受限。
+
+### 账号类型
+
+| 类型 | 判定方式 | 权限 |
+|------|---------|------|
+| 会员 / 贡献者 / 管理员 / 站主 | `users.role` | 见上表权限矩阵 |
+| **测试账号** | 用户名中含 `test`（不区分大小写） | 只读：可浏览版块、主题、个人主页，不能发帖/回帖/点赞/收藏/举报/改资料（改密码除外） |
+| **站点官方号** | `users.is_official = 1`（用户名 `admin`） | 权限同贡献者；发帖不限量；2FA 独立；站主不能封禁/降级/限额/重置它；用于发布版本公告 |
+
+- 测试账号在登录墙处统一拦截写请求（`POST` 等）并禁止打开发帖/编辑页，前端同时隐藏写操作入口；
+- 官方号由 `init_official.py` 创建：密码复制站主当前的密码哈希（因此与站主一致），两步验证独立绑定；
+- 每次发版由部署脚本调用 `announce.py`，以官方号在「公告与反馈」版发一条置顶通知（提交信息作为正文）。
 
 ### 内容渲染与 XSS
 
@@ -293,7 +310,8 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `recovery_codes` | 2FA 恢复码 | 只存 `sha256`，用后置 `used_at` |
 | `email_tokens` | 激活 / 重置令牌 | 只存哈希、`expires_at` |
 | `name_changes` | 改名记录 | `user_id`、`kind`、`changed_at` |
-| `post_limits` | 发帖限额 | `user_id` + 可空 `board_id`、`max_posts`、`window_seconds`、`is_enabled` |
+| `post_limits` | 按用户的发帖限额 | `user_id` + 可空 `board_id`、`max_posts`、`window_seconds`、`is_enabled` |
+| `board_limits` | 按版面 / 角色的发帖限额 | 可空 `board_id`、可空 `role`（空=全部用户）、`max_posts`、`window_seconds` |
 
 ---
 

@@ -7,7 +7,7 @@
 from datetime import timedelta
 
 from .extensions import db
-from .models import Post, PostLimit, Topic, utcnow
+from .models import ROLE_LABELS, BoardLimit, Post, PostLimit, Topic, utcnow
 
 WINDOW_UNITS = {"minute": 60, "hour": 3600, "day": 86400}
 WINDOW_UNIT_LABELS = {"minute": "分钟", "hour": "小时", "day": "天"}
@@ -31,19 +31,43 @@ def describe(rule):
     return "每 %s最多 %d 帖" % (humanize_window(rule.window_seconds), rule.max_posts)
 
 
-def find_rule(user_id, board_id):
-    """返回生效中的规则：版面规则优先，其次全站规则；都没有则 None。"""
-    if board_id:
-        rule = PostLimit.query.filter_by(
-            user_id=user_id, board_id=board_id, is_enabled=True
-        ).first()
-        if rule is not None:
-            return rule
-    return PostLimit.query.filter(
-        PostLimit.user_id == user_id,
-        PostLimit.board_id.is_(None),
-        PostLimit.is_enabled.is_(True),
-    ).first()
+def source_label(rule):
+    """规则来源：指定用户 / 某角色 / 全部用户。"""
+    if isinstance(rule, PostLimit):
+        return "指定用户"
+    if rule.role:
+        return "%s规则" % ROLE_LABELS.get(rule.role, rule.role)
+    return "全部用户规则"
+
+
+def find_rule(user, board_id):
+    """返回生效中的规则；优先级：指定用户 > 角色规则 > 全部用户；版面规则 > 全站规则。"""
+    user_id = getattr(user, "id", user)
+    role = getattr(user, "role", None)
+    best, best_priority = None, 0
+
+    for rule in PostLimit.query.filter_by(user_id=user_id, is_enabled=True).all():
+        if rule.board_id == board_id:
+            priority = 6
+        elif rule.board_id is None:
+            priority = 5
+        else:
+            continue
+        if priority > best_priority:
+            best, best_priority = rule, priority
+
+    for rule in BoardLimit.query.filter_by(is_enabled=True).all():
+        if rule.board_id is not None and rule.board_id != board_id:
+            continue
+        if rule.role is not None and rule.role != role:
+            continue
+        if rule.role:
+            priority = 4 if rule.board_id is not None else 2
+        else:
+            priority = 3 if rule.board_id is not None else 1
+        if priority > best_priority:
+            best, best_priority = rule, priority
+    return best
 
 
 def _stamps(user_id, board_id, window_seconds):
@@ -67,12 +91,15 @@ def usage_count(user_id, board_id, window_seconds):
     return len(_stamps(user_id, board_id, window_seconds))
 
 
-def quota_state(user_id, board_id):
-    """当前用户的额度快照；没有生效规则时返回 None。
+def quota_state(user, board_id):
+    """当前用户的额度快照；没有生效规则（或对象是官方号）时返回 None。
 
     返回字段：rule / label / used / remaining / next_at / global / scope / max_posts。
     """
-    rule = find_rule(user_id, board_id)
+    if getattr(user, "is_official", False):
+        return None  # 站点官方号发帖不限量
+    user_id = getattr(user, "id", None)
+    rule = find_rule(user, board_id)
     if rule is None:
         return None
     stamps = _stamps(user_id, rule.board_id, rule.window_seconds)
@@ -93,6 +120,7 @@ def quota_state(user_id, board_id):
         "remaining": remaining,
         "next_at": next_at,
         "global": rule.board_id is None,
+        "source": source_label(rule),
         "scope": "全站所有版面"
         if rule.board_id is None
         else (rule.board.name if rule.board else "该版面"),

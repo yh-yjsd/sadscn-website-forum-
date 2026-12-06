@@ -3,6 +3,7 @@
 {% block title %}{{ topic.title }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 {% set topic_report_key = 'topic:' ~ topic.id %}
+{% set readonly = current_user.is_test_account %}
 
 <div class="topic-header">
   <div class="row small muted">
@@ -14,10 +15,12 @@
   <div class="row small muted">
     <span>由 <a href="{{ url_for('forum.user_profile', uid=topic.author_id) }}">{{ topic.author.display_name }}</a> 发表于 {{ topic.created_at|fmt_time }}</span>
     <span>· {{ topic.reply_count }} 回复</span>
+    {% if not readonly %}
     <form class="inline-form" method="post" action="{{ url_for('forum.favorite', tid=topic.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-tiny btn-ghost" type="submit">{{ '★ 取消收藏' if is_favorited else '☆ 收藏' }}</button>
     </form>
+    {% endif %}
     {% if current_user.is_admin %}
       <form class="inline-form" method="post" action="{{ url_for('admin.pin_topic', tid=topic.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -46,6 +49,7 @@
     <div class="post-content">{{ topic.content|markdown }}</div>
     {% for card in cards %}{{ code_card(card) }}{% endfor %}
     <div class="post-actions">
+      {% if not readonly %}
       {% if can_modify(topic) %}
         <a class="small" href="{{ url_for('forum.edit_topic', tid=topic.id) }}">编辑</a>
         <form class="inline-form" method="post" action="{{ url_for('forum.delete_topic', tid=topic.id) }}"
@@ -59,6 +63,7 @@
       {% else %}
         <button class="btn btn-tiny btn-ghost" type="button"
                 data-report="topic:{{ topic.id }}" data-report-label="主题《{{ topic.title }}》">举报</button>
+      {% endif %}
       {% endif %}
     </div>
   </div>
@@ -86,6 +91,7 @@
       <div class="post-content">{{ post.content|markdown }}</div>
       {% for card in cards_by_post.get(post.id, []) %}{{ code_card(card) }}{% endfor %}
       <div class="post-actions">
+        {% if not readonly %}
         <button class="like-btn {{ 'liked' if post.id in liked }}" type="button" data-like="{{ post.id }}">
           ♥ <span class="like-count">{{ likes.get(post.id, 0) }}</span>
         </button>
@@ -103,6 +109,7 @@
           <button class="btn btn-tiny btn-ghost" type="button"
                   data-report="post:{{ post.id }}" data-report-label="{{ post.floor }} 楼">举报</button>
         {% endif %}
+        {% endif %}
       </div>
     </div>
   </article>
@@ -113,6 +120,9 @@
 
 <div class="card reply-form">
   <h2>回复</h2>
+  {% if readonly %}
+    <p class="hint">测试账号为只读账号，不能发帖、回复、点赞或举报。</p>
+  {% else %}
   {% if reply_quota %}
     <p class="hint">
       本版限额：{{ reply_quota.label }}（{{ '全站规则' if reply_quota.global else '版面规则' }}），
@@ -136,8 +146,10 @@
       <button class="btn" type="submit">发表回复</button>
     </div>
   </form>
+  {% endif %}
 </div>
 
+{% if not readonly %}
 <details class="card">
   <summary style="cursor:pointer">插入代码卡片（HTML/CSS/JS，合计 ≤50KB，在浏览器沙箱中运行）</summary>
   <form id="codecard-form" data-topic-id="{{ topic.id }}" style="margin-top:12px">
@@ -182,4 +194,5 @@
     </div>
   </form>
 </dialog>
+{% endif %}
 {% endblock %}

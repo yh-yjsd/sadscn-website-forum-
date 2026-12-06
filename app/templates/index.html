@@ -26,7 +26,7 @@
 
 <div class="spread page-head">
   <h2>最新主题</h2>
-  <a class="btn btn-ghost btn-tiny" href="{{ url_for('forum.new_topic') }}">发帖</a>
+  {% if not current_user.is_test_account %}<a class="btn btn-ghost btn-tiny" href="{{ url_for('forum.new_topic') }}">发帖</a>{% endif %}
 </div>
 <div class="topic-list">
   {% for topic in latest %}

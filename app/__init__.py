@@ -2,7 +2,7 @@
 
 import logging
 
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, logout_user
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -24,6 +24,10 @@ OPEN_ENDPOINTS = {
 
 # 2FA 绑定 / 改密期间仍允许访问的端点
 ALWAYS_ALLOWED = {"auth.logout", "static"}
+
+# 测试账号（用户名含 test）只读：允许的写操作，以及禁止打开的写页面
+TEST_READONLY_ALLOWED = {"auth.change_password", "auth.setup_2fa", "auth.logout"}
+TEST_READONLY_BLOCKED_VIEWS = {"forum.new_topic", "forum.edit_topic", "forum.edit_post"}
 
 
 def create_app(config_overrides=None):
@@ -144,6 +148,12 @@ def _register_hooks(app):
         if current_user.needs_totp and not current_user.totp_secret:
             if endpoint not in ALWAYS_ALLOWED | {"auth.setup_2fa"}:
                 return redirect(url_for("auth.setup_2fa"))
+        if current_user.is_test_account:
+            # 测试账号（用户名含 test）只读：能看、不能写，也不能打开编辑/发帖表单
+            if endpoint in TEST_READONLY_BLOCKED_VIEWS:
+                abort(403)
+            if request.method not in ("GET", "HEAD", "OPTIONS") and endpoint not in TEST_READONLY_ALLOWED:
+                abort(403)
         return None
 
     @app.after_request
@@ -258,4 +268,12 @@ def _ensure_schema():
     db.session.execute(
         text("CREATE INDEX IF NOT EXISTS idx_posts_author_time ON posts(author_id, created_at)")
     )
+    # 站点官方号标记（权限同贡献者，发帖不限量，站主不可管辖）
+    if "is_official" not in columns:
+        db.session.execute(
+            text("ALTER TABLE users ADD COLUMN is_official BOOLEAN NOT NULL DEFAULT 0")
+        )
+        db.session.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_users_is_official ON users(is_official)")
+        )
     db.session.commit()

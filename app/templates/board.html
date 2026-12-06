@@ -7,7 +7,7 @@
     <h1>{{ board.name }}</h1>
     <p class="muted small">{{ board.description or '暂无版块说明' }}</p>
   </div>
-  <a class="btn" href="{{ url_for('forum.new_topic', board=board.slug) }}">在本版发帖</a>
+  {% if not current_user.is_test_account %}<a class="btn" href="{{ url_for('forum.new_topic', board=board.slug) }}">在本版发帖</a>{% endif %}
 </div>
 
 <div class="topic-list">

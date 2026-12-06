@@ -79,6 +79,10 @@ class User(UserMixin, db.Model):
     profile_bg_att_id = db.Column(db.Integer, db.ForeignKey("attachments.id"))
     is_active = db.Column(db.Boolean, nullable=False, default=False)
     must_change_password = db.Column(db.Boolean, nullable=False, default=False)
+    # 站点官方号：权限同贡献者，发帖不受限额约束，站主无权封禁/降级/重置
+    is_official = db.Column(
+        db.Boolean, nullable=False, default=False, server_default="0", index=True
+    )
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
     def set_password(self, raw):
@@ -115,6 +119,11 @@ class User(UserMixin, db.Model):
         """界面上正常只显示昵称；未设昵称时回退到用户名。"""
         return self.nickname or self.username
 
+    @property
+    def is_test_account(self):
+        """用户名里含 test（不区分大小写）即测试账号：只读，不能发帖/回帖/修改。"""
+        return "test" in (self.username or "").lower()
+
     # --- 角色 ---
     @property
     def rank(self):
@@ -122,6 +131,10 @@ class User(UserMixin, db.Model):
 
     @property
     def role_label(self):
+        if self.is_official:
+            return "官方号"
+        if self.is_test_account:
+            return "测试账号"
         return ROLE_LABELS.get(self.role, self.role)
 
     @property
@@ -142,7 +155,7 @@ class User(UserMixin, db.Model):
 
     @property
     def needs_totp(self):
-        return self.role in TFA_ROLES
+        return self.role in TFA_ROLES or bool(self.is_official)
 
     def can_use_codecard(self, min_role="member"):
         return self.rank >= ROLE_RANK.get(min_role, 1)
@@ -399,4 +412,33 @@ class PostLimit(db.Model):
 
     board = db.relationship("Board")
     user = db.relationship("User", foreign_keys=[user_id])
+
+
+class BoardLimit(db.Model):
+    """版面 / 角色发帖限额：不指定具体用户，按版面或角色整体生效。
+
+    - board_id 为空 → 全站；否则只在该版面生效
+    - role 为空 → 该范围内所有用户；否则只对该角色生效
+    优先级（高 → 低）：指定用户规则 > 角色规则 > 全部用户规则；版面规则高于全站规则。
+    """
+
+    __tablename__ = "board_limits"
+
+    id = db.Column(db.Integer, primary_key=True)
+    board_id = db.Column(db.Integer, db.ForeignKey("boards.id"))  # NULL = 全站
+    role = db.Column(db.String(16))  # NULL = 全部用户；否则 member/contributor/admin/owner
+    max_posts = db.Column(db.Integer, nullable=False)
+    window_seconds = db.Column(db.Integer, nullable=False)
+    is_enabled = db.Column(db.Boolean, nullable=False, default=True)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        # SQLite 视 NULL 互不相等，唯一性在应用层兜底；这里只加速按版面查询
+        Index("idx_board_limits_board", "board_id"),
+        Index("ux_board_limits_scope", "board_id", "role", unique=True),
+    )
+
+    board = db.relationship("Board")
 

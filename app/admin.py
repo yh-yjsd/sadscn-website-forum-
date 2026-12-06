@@ -30,7 +30,9 @@ from .mail import send_activation_mail, smtp_configured
 from .models import (
     REPORT_REASONS,
     REPORT_STATUS_LABELS,
+    ROLE_LABELS,
     Board,
+    BoardLimit,
     CodeCard,
     EmailToken,
     Notification,
@@ -58,6 +60,8 @@ def _user_or_404(uid):
     user = db.session.get(User, uid)
     if user is None:
         abort(404)
+    if user.is_official:
+        abort(403)  # 站点官方号不受站主/管理员管辖（不能封禁、降级、限额、重置）
     return user
 
 
@@ -495,14 +499,8 @@ def _can_limit(user):
     return True
 
 
-def _parse_limit_form():
-    """解析限额表单，返回 (data, error)。"""
-    board = None
-    raw_board = (request.form.get("board") or "all").strip()
-    if raw_board not in ("", "all"):
-        board = Board.query.filter_by(slug=raw_board).first()
-        if board is None:
-            return None, "所选版块不存在"
+def _parse_amounts():
+    """解析「帖数 + 时间窗」，返回 (data, error)。"""
     try:
         max_posts = int((request.form.get("max_posts") or "").strip())
         window_value = int((request.form.get("window_value") or "").strip())
@@ -518,13 +516,48 @@ def _parse_limit_form():
         return None, "时间窗需在 1 分钟 ~ 90 天之间"
     return (
         {
-            "board": board,
             "max_posts": max_posts,
             "window_seconds": window_seconds,
             "is_enabled": request.form.get("is_enabled") in ("1", "on", "true", "yes"),
         },
         None,
     )
+
+
+def _parse_limit_form():
+    """解析「指定用户」限额表单，返回 (data, error)。"""
+    board = None
+    raw_board = (request.form.get("board") or "all").strip()
+    if raw_board not in ("", "all"):
+        board = Board.query.filter_by(slug=raw_board).first()
+        if board is None:
+            return None, "所选版块不存在"
+    data, error = _parse_amounts()
+    if error:
+        return None, error
+    data["board"] = board
+    return data, None
+
+
+def _parse_board_limit_form():
+    """解析「版面 / 角色」限额表单，返回 (data, error)。"""
+    board = None
+    raw_board = (request.form.get("board") or "all").strip()
+    if raw_board not in ("", "all"):
+        board = Board.query.filter_by(slug=raw_board).first()
+        if board is None:
+            return None, "所选版块不存在"
+    role = (request.form.get("role") or "all").strip()
+    if role == "all":
+        role = None
+    elif role not in ROLE_LABELS:
+        return None, "所选角色不支持"
+    data, error = _parse_amounts()
+    if error:
+        return None, error
+    data["board"] = board
+    data["role"] = role
+    return data, None
 
 
 def _limit_rows(user):
@@ -547,6 +580,26 @@ def _limit_rows(user):
     return rows
 
 
+def _board_limit_rows():
+    rows = []
+    for rule in (
+        BoardLimit.query.order_by(
+            BoardLimit.board_id.is_(None).desc(), BoardLimit.board_id.asc(), BoardLimit.id.asc()
+        ).all()
+    ):
+        rows.append(
+            {
+                "rule": rule,
+                "scope": "全站"
+                if rule.board_id is None
+                else (rule.board.name if rule.board else "已删除版面"),
+                "target": ROLE_LABELS.get(rule.role, rule.role) if rule.role else "全部用户",
+                "desc": describe(rule),
+            }
+        )
+    return rows
+
+
 @bp.route("/limits")
 @login_required
 @admin_required
@@ -564,9 +617,98 @@ def limits():
     for rule in PostLimit.query.order_by(PostLimit.user_id.asc(), PostLimit.id.asc()).all():
         grouped.setdefault(rule.user_id, []).append(rule)
     rows = [{"user": user, "rules": grouped.get(user.id, [])} for user in users]
+    boards = Board.query.order_by(Board.sort_order.asc(), Board.id.asc()).all()
     return render_template(
-        "admin_limits.html", rows=rows, q=keyword, can_limit=_can_limit
+        "admin_limits.html",
+        rows=rows,
+        q=keyword,
+        can_limit=_can_limit,
+        boards=boards,
+        roles=list(ROLE_LABELS.items()),
+        board_rows=_board_limit_rows(),
+        max_posts=MAX_POSTS,
+        max_window_days=MAX_WINDOW_SECONDS // 86400,
     )
+
+
+@bp.route("/limits/board", methods=["POST"])
+@login_required
+@admin_required
+def save_board_limit():
+    data, error = _parse_board_limit_form()
+    if error:
+        flash(error, "error")
+        return redirect(url_for("admin.limits"))
+    board, role = data["board"], data["role"]
+    rule = BoardLimit.query.filter_by(
+        board_id=board.id if board else None, role=role
+    ).first()
+    if rule is None:
+        rule = BoardLimit(
+            board_id=board.id if board else None,
+            role=role,
+            created_by=current_user.id,
+            created_at=utcnow(),
+        )
+        db.session.add(rule)
+    rule.max_posts = data["max_posts"]
+    rule.window_seconds = data["window_seconds"]
+    rule.is_enabled = data["is_enabled"]
+    rule.updated_at = utcnow()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash("保存失败：同一范围已存在规则，请重试", "error")
+        return redirect(url_for("admin.limits"))
+    current_app.logger.info(
+        "board_limit_saved id=%s board=%s role=%s max=%s window=%s enabled=%s operator=%s",
+        rule.id,
+        board.id if board else "all",
+        role or "all",
+        rule.max_posts,
+        rule.window_seconds,
+        rule.is_enabled,
+        current_user.id,
+    )
+    flash(
+        "已保存：%s → %s，%s%s"
+        % (
+            "全站" if board is None else "「%s」" % board.name,
+            ROLE_LABELS.get(role, "全部用户") if role else "全部用户",
+            describe(rule),
+            "" if rule.is_enabled else "（当前停用）",
+        ),
+        "success",
+    )
+    return redirect(url_for("admin.limits"))
+
+
+@bp.route("/limits/board/<int:lid>/toggle", methods=["POST"])
+@login_required
+@admin_required
+def toggle_board_limit(lid):
+    rule = db.session.get(BoardLimit, lid)
+    if rule is None:
+        abort(404)
+    rule.is_enabled = not rule.is_enabled
+    rule.updated_at = utcnow()
+    db.session.commit()
+    flash("限额已%s" % ("启用" if rule.is_enabled else "停用"), "success")
+    return redirect(url_for("admin.limits"))
+
+
+@bp.route("/limits/board/<int:lid>/delete", methods=["POST"])
+@login_required
+@admin_required
+def delete_board_limit(lid):
+    rule = db.session.get(BoardLimit, lid)
+    if rule is None:
+        abort(404)
+    db.session.delete(rule)
+    db.session.commit()
+    flash("已移除该限额", "success")
+    return redirect(url_for("admin.limits"))
 
 
 @bp.route("/limits/<int:uid>", methods=["GET", "POST"])

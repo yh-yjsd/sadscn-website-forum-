@@ -1015,6 +1015,118 @@ def main():
         app.config["MAIL_FROM"] = old_from
         app.config["MAIL_FROM_NOREPLY"] = old_noreply
 
+    # ---------- 测试账号 / 官方号 / 版面与角色限额 ----------
+    temp = create_user(owner, "testviewer", "member")
+    tester = Client()
+    first_login(tester, "testviewer", temp)
+    check("测试账号可以浏览首页", tester.get("/").status_code == 200)
+    check("测试账号不能发主题", tester.post(
+        "/topic/new", {"board": "general", "title": "x", "content": "y"}
+    ).status_code == 403)
+    check("测试账号打不开发帖页", tester.get("/topic/new").status_code == 403)
+    check("测试账号不能回帖", tester.post(
+        "/topic/%s/reply" % topic_id, {"content": "x"}
+    ).status_code == 403)
+    check("测试账号可以浏览主题", tester.get("/topic/%s" % topic_id).status_code == 200)
+
+    with app.app_context():
+        from app.models import BoardLimit
+
+        owner_row = User.query.filter_by(role="owner").first()
+        official = User(
+            username="admin",
+            username_bidx=blind_index("admin"),
+            nickname="站点官方",
+            nickname_bidx=blind_index("站点官方"),
+            role="contributor",
+            is_active=True,
+            is_official=True,
+            password_hash=owner_row.password_hash,
+        )
+        db.session.add(official)
+        db.session.commit()
+        official_id = official.id
+
+    official_client = Client()
+    response = login(official_client, "admin", NEW_PW)
+    check("官方号密码与站主一致", "/settings/2fa" in loc(response), loc(response))
+    official_secret, _ = bind_totp(official_client)
+    check("官方号独立绑定 2FA", bool(official_secret))
+
+    response = owner.post(
+        "/admin/limits/board",
+        {"board": "tech", "role": "all", "max_posts": "1",
+         "window_value": "1", "window_unit": "hour", "is_enabled": "1"},
+        follow_redirects=True,
+    )
+    check("管理员可设置「版面全体」限额", "已保存".encode() in response.data, response.status_code)
+
+    temp = create_user(owner, "limituser", "member")
+    lim = Client()
+    first_login(lim, "limituser", temp)
+    response = lim.post(
+        "/topic/new", {"board": "tech", "title": "限额测试一", "content": "一"},
+        follow_redirects=False,
+    )
+    check("版面全体限额内可以发帖", response.status_code == 302, response.status_code)
+    response = lim.post(
+        "/topic/new", {"board": "tech", "title": "限额测试二", "content": "二"},
+        follow_redirects=True,
+    )
+    check("超出「版面全体」限额被拦", "额度已用完".encode() in response.data)
+
+    for index in range(3):
+        official_client.get("/topic/new")
+        response = official_client.post(
+            "/topic/new",
+            {"board": "tech", "title": "官方公告 %d" % index, "content": "官方内容"},
+            follow_redirects=False,
+        )
+        check("官方号发帖不受限（第 %d 帖）" % (index + 1), response.status_code == 302, response.status_code)
+
+    response = owner.post(
+        "/admin/limits/board",
+        {"board": "general", "role": "member", "max_posts": "2",
+         "window_value": "1", "window_unit": "hour", "is_enabled": "1"},
+        follow_redirects=True,
+    )
+    check("管理员可设置「角色」限额", "已保存".encode() in response.data, response.status_code)
+
+    allowed = 0
+    for index in range(2):
+        lim.get("/topic/new")
+        response = lim.post(
+            "/topic/new",
+            {"board": "general", "title": "角色限额 %d" % index, "content": "x"},
+            follow_redirects=False,
+        )
+        if response.status_code == 302:
+            allowed += 1
+    check("角色限额内 2 帖放行", allowed == 2, allowed)
+    response = lim.post(
+        "/topic/new", {"board": "general", "title": "角色限额 3", "content": "x"},
+        follow_redirects=True,
+    )
+    check("超出角色限额被拦", "额度已用完".encode() in response.data)
+
+    with app.app_context():
+        lim_id = User.find_by_username("limituser").id
+    owner.get("/admin/limits/%s" % lim_id)
+    owner.post(
+        "/admin/limits/%s" % lim_id,
+        {"board": "tech", "max_posts": "10", "window_value": "1",
+         "window_unit": "hour", "is_enabled": "1"},
+        follow_redirects=True,
+    )
+    response = lim.post(
+        "/topic/new", {"board": "tech", "title": "用户规则优先", "content": "x"},
+        follow_redirects=False,
+    )
+    check("指定用户规则优先于版面规则", response.status_code == 302, response.status_code)
+
+    check("站主不能封禁官方号", owner.post("/admin/users/%s/ban" % official_id, {}).status_code == 403)
+    check("站主不能给官方号设限", owner.get("/admin/limits/%s" % official_id).status_code == 403)
+
     # ---------- 登录限速 ----------
     attacker = Client()
     attacker.get("/login")
