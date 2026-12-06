@@ -10,6 +10,14 @@
       <input id="title" name="title" maxlength="120" value="{{ topic.title }}" required>
     </div>
     <div class="form-row">
+      <label for="license">帖子协议</label>
+      <select id="license" name="license">
+        {% for key, label in LICENSE_OPTIONS.items() %}
+          <option value="{{ key }}" {{ 'selected' if (topic.license or 'default') == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-row">
       <label for="content">正文</label>
       <textarea id="content" name="content" maxlength="20000" required>{{ topic.content }}</textarea>
     </div>

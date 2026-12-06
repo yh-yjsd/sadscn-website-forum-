@@ -70,6 +70,15 @@ def _valid_post_text(title=None, content=None):
     return None
 
 
+def _clean_license(value):
+    from .models import LICENSE_OPTIONS
+
+    value = (value or "default").strip()
+    if value not in LICENSE_OPTIONS:
+        value = "default"
+    return None if value == "default" else value
+
+
 def _topic_or_404(tid):
     topic = db.session.get(Topic, tid)
     if topic is None:
@@ -243,6 +252,7 @@ def new_topic():
             author_id=current_user.id,
             title=title,
             content=content,
+            license=_clean_license(request.form.get("license")),
             created_at=utcnow(),
             last_reply_at=utcnow(),
         )
@@ -350,6 +360,7 @@ def edit_topic(tid):
         else:
             topic_obj.title = title
             topic_obj.content = content
+            topic_obj.license = _clean_license(request.form.get("license"))
             notify_mentions(content, current_user, topic_obj, post=None)
             db.session.commit()
             current_app.logger.info("topic_edited id=%s by=%s", tid, current_user.id)

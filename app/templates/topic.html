@@ -12,6 +12,16 @@
     {% if topic.is_digest %}<span class="badge badge-gold">精华</span>{% endif %}
   </div>
   <h1>{{ topic.title }}</h1>
+  <div class="small muted" style="margin-bottom:6px">
+    {% set lic = topic.license or 'default' %}
+    <span class="badge badge-muted">
+      {% if lic in LICENSE_LINKS %}
+        <a href="{{ LICENSE_LINKS[lic] }}" target="_blank" rel="license noopener">{{ LICENSE_OPTIONS[lic] }}</a>
+      {% else %}
+        {{ LICENSE_OPTIONS.get(lic, LICENSE_OPTIONS['default']) }}
+      {% endif %}
+    </span>
+  </div>
   <div class="row small muted">
     <span>由 <a href="{{ url_for('forum.user_profile', uid=topic.author_id) }}">{{ topic.author.display_name }}</a> 发表于 {{ topic.created_at|fmt_time }}</span>
     <span>· {{ topic.reply_count }} 回复</span>

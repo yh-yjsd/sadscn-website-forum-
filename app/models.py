@@ -31,6 +31,18 @@ REPORT_REASONS = {
 }
 REPORT_STATUS_LABELS = {"pending": "待处理", "resolved": "已处理", "dismissed": "已驳回"}
 
+# 帖子协议：None/空 = 跟随站点默认（页脚声明）
+LICENSE_OPTIONS = {
+    "default": "跟随站点默认（CC BY-NC-SA 4.0）",
+    "cc-by-nc-sa": "CC BY-NC-SA 4.0",
+    "cc-by-nc-nd": "CC BY-NC-ND 4.0",
+    "arr": "保留所有权利（转载请先联系作者）",
+}
+LICENSE_LINKS = {
+    "cc-by-nc-sa": "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans",
+    "cc-by-nc-nd": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans",
+}
+
 
 class Encrypted(TypeDecorator):
     """透明字段加密：写入 AES-GCM 加密，读出解密。"""
@@ -212,6 +224,8 @@ class Topic(db.Model):
     is_pinned = db.Column(db.Boolean, nullable=False, default=False)
     is_digest = db.Column(db.Boolean, nullable=False, default=False)
     is_deleted = db.Column(db.Boolean, nullable=False, default=False)
+    # 帖子协议：NULL = 跟随站点默认；见 LICENSE_OPTIONS
+    license = db.Column(db.String(16))
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     last_reply_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 

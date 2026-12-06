@@ -30,6 +30,16 @@
   </div>
 
   <div class="form-row">
+    <label for="license">帖子协议</label>
+    <select id="license" name="license">
+      {% for key, label in LICENSE_OPTIONS.items() %}
+        <option value="{{ key }}">{{ label }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">默认跟随站点声明（页脚）；也可以单独指定本贴的授权方式。</p>
+  </div>
+
+  <div class="form-row">
     <label for="content">正文（支持 Markdown，1~20000 字）</label>
     <textarea id="content" name="content" maxlength="20000" required>{{ content or '' }}</textarea>
     <div class="editor-toolbar">

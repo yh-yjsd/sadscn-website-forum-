@@ -579,6 +579,27 @@ def main():
     )
     check("超过 7 个卡片标记被拒", "最多放 7 个".encode() in response.data)
 
+    # ---------- 帖子协议 ----------
+    alice.get("/topic/%s/edit" % topic_id)
+    alice.post(
+        "/topic/%s/edit" % topic_id,
+        {"title": "量子纠缠 quantum 讨论", "content": "正文", "license": "cc-by-nc-nd"},
+    )
+    with app.app_context():
+        check("帖子协议已保存", db.session.get(Topic, topic_id).license == "cc-by-nc-nd")
+    check("主题页显示协议", "CC BY-NC-ND 4.0".encode() in alice.get("/topic/%s" % topic_id).data)
+    alice.get("/topic/%s/edit" % topic_id)
+    alice.post(
+        "/topic/%s/edit" % topic_id,
+        {"title": "量子纠缠 quantum 讨论", "content": "正文", "license": "bogus"},
+    )
+    with app.app_context():
+        check("非法协议回落默认", db.session.get(Topic, topic_id).license is None)
+    check(
+        "默认协议显示站级说明",
+        "跟随站点默认".encode() in alice.get("/topic/%s" % topic_id).data,
+    )
+
     # ---------- @提及通知 ----------
     bob.get("/topic/%s" % topic_id)
     response = bob.post(

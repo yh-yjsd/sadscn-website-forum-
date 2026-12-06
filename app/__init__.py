@@ -191,6 +191,8 @@ def _register_template_helpers(app):
             "reports_pending": pending,
             "CODECARD_MIN_ROLE": app.config["CODECARD_MIN_ROLE"],
             "REPORT_REASONS": _reasons(),
+            "LICENSE_OPTIONS": _license_options(),
+            "LICENSE_LINKS": _license_links(),
         }
 
 
@@ -198,6 +200,18 @@ def _reasons():
     from .models import REPORT_REASONS
 
     return REPORT_REASONS
+
+
+def _license_options():
+    from .models import LICENSE_OPTIONS
+
+    return LICENSE_OPTIONS
+
+
+def _license_links():
+    from .models import LICENSE_LINKS
+
+    return LICENSE_LINKS
 
 
 def _register_error_handlers(app):
@@ -277,4 +291,8 @@ def _ensure_schema():
         db.session.execute(
             text("CREATE INDEX IF NOT EXISTS idx_users_is_official ON users(is_official)")
         )
+    # 帖子协议（NULL = 跟随站点默认）
+    topic_columns = {row[1] for row in db.session.execute(text("PRAGMA table_info(topics)"))}
+    if "license" not in topic_columns:
+        db.session.execute(text("ALTER TABLE topics ADD COLUMN license TEXT"))
     db.session.commit()
