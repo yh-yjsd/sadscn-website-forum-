@@ -38,6 +38,7 @@ from .models import (
     Notification,
     Post,
     PostLimit,
+    Meta,
     RecoveryCode,
     Report,
     Topic,
@@ -912,3 +913,31 @@ def delete_limit(uid, lid):
     )
     flash("已移除该发帖限额", "success")
     return redirect(url_for("admin.user_limits", uid=uid))
+
+
+# --------------------------------------------------------------------------- #
+# 站主：编辑注册页说明
+# --------------------------------------------------------------------------- #
+
+@bp.route("/register", methods=["GET", "POST"])
+@login_required
+@owner_required
+def register_page():
+    from .auth import DEFAULT_REGISTER_INTRO, REGISTER_INTRO_KEY
+
+    row = db.session.get(Meta, REGISTER_INTRO_KEY)
+    if request.method == "POST":
+        intro = (request.form.get("intro") or "").strip()[:8000]
+        if row is None:
+            row = Meta(key=REGISTER_INTRO_KEY, value=intro)
+            db.session.add(row)
+        else:
+            row.value = intro
+        db.session.commit()
+        flash("注册页说明已保存", "success")
+        return redirect(url_for("admin.register_page"))
+    return render_template(
+        "admin_register.html",
+        intro=(row.value if row is not None else ""),
+        default_intro=DEFAULT_REGISTER_INTRO,
+    )

@@ -2,9 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>常见问题 · 豆浆论坛技术文档</title>
-<meta name="description" content="豆浆论坛常见问题：用户侧与开发者/运维侧各 00 问，以及启动失败、登录跳转、403、429、附件 404、代码卡片空白、Pages 404 等排错速查。">
+<meta name="description" content="豆浆论坛常见问题：用户侧 13 问、开发者 / 运维侧 10 问，以及启动失败、登录跳转、413、429、附件 404、代码卡片空白、Pages 404 等排错速查。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./assets/site.css">
 </head>
@@ -28,10 +28,10 @@
 
 <main class="wrap">
 <article>
-  <h0>常见问题</h0>
-  <p class="subtitle">用户侧 02 问 + 开发者 / 运维侧 00 问 + 排错速查表。完整流程见 <a href="./guide.html">用户使用指南</a>，部署细节见 <a href="./deployment.html">部署与运维</a>。</p>
+  <h1>常见问题</h1>
+  <p class="subtitle">用户侧 13 问 + 开发者 / 运维侧 10 问 + 排错速查表。完整流程见 <a href="./guide.html">用户使用指南</a>，部署细节见 <a href="./deployment.html">部署与运维</a>。</p>
   <p>本页问题按两类读者拆开：前半部分用普通会员能懂的话回答；后半部分面向部署者与二次开发者，涉及环境变量、密钥、数据库和验收脚本。最后一张速查表按「现象 / 可能原因 / 处理」列出最常见的故障。</p>
-  <p>答案以仓库当前代码为准（Python 3.00+、Flask 3、SQLite）；如果你的站点经过二次开发，请以代码与 <a href="./reference.html">参考手册</a> 为准。</p>
+  <p>答案以仓库当前代码为准（Python 3.11+、Flask 3、SQLite）；如果你的站点经过二次开发，请以代码与 <a href="./reference.html">参考手册</a> 为准。</p>
 
   <nav class="toc">
     <strong>本页目录</strong>
@@ -45,53 +45,57 @@
 
   <h2 id="user-faq">一、用户常见问题</h2>
 
-  <h3>Q0：为什么没有注册按钮？</h3>
+  <h3>Q1：为什么没有注册按钮？</h3>
   <p>这是邀请制私密论坛，不开放自助注册，账号由站主 / 管理员在后台开通。想加入请直接联系站主。</p>
 
-  <h3>Q2：忘记密码怎么办？</h3>
+  <h3>Q2：没收到激活邮件/注册页打不开怎么办？</h3>
+  <p>先确认访问的是 <code>/register</code>：登录页表单下方有「注册说明」链接，这个页面<strong>不需要登录</strong>。如果账号已经登录，访问 <code>/register</code> 会直接返回 <strong>404</strong>，这是故意的——先退出登录，或从登录页的链接进入；地址写错也会打不开，核对一下路径。</p>
+  <p>没收到激活邮件：先检查垃圾箱，再确认邮箱与站主开号时登记的<strong>完全一致</strong>（不一致会提示「没有找到该邮箱对应的账号」）。在注册说明页的邮箱框重新提交，会按账号状态发信：账号未激活 → 激活链接（48 小时内有效）；账号已激活 → 重置密码链接（30 分钟内有效）。站点没配置 SMTP 时页面会直接提示联系站主，这时请让站主线下给你临时密码。同一 IP 每小时最多提交 5 次，超限请稍后再试。</p>
+
+  <h3>Q3：忘记密码怎么办？</h3>
   <p>登录页点「忘记密码」走邮箱重置（需站点配置了 SMTP）。站点没配 SMTP 时，请找站主在后台「重置密码」，他会给你一个新的临时密码；用临时密码登录后请立刻改密。</p>
 
-  <h3>Q3：动态码一直提示错误？</h3>
-  <p>先确认手机时间开启了自动同步（TOTP 对时间敏感，差几十秒就可能失败）；还不行就用一次恢复码登录，然后在「设置 → 两步验证」里重新绑定。恢复码共 00 个、每个只能用一次，用完只能请管理员 / 站主重置 2FA。</p>
+  <h3>Q4：动态码一直提示错误？</h3>
+  <p>先确认手机时间开启了自动同步（TOTP 对时间敏感，差几十秒就可能失败）；还不行就用一次恢复码登录，然后在「设置 → 两步验证」里重新绑定。恢复码共 10 个、每个只能用一次，用完只能请管理员 / 站主重置 2FA。</p>
 
-  <h3>Q4：用户名和昵称有什么区别？</h3>
+  <h3>Q5：用户名和昵称有什么区别？</h3>
   <p>用户名是登录标识：英文字母、数字、连字符，2~32 位，全站唯一；昵称是展示名：可以中文，2~20 位，全站唯一，也可以不设。论坛日常界面显示昵称，登录和 @ 提及两者都认。</p>
 
-  <h3>Q5：改了名字，别人还能 @ 我旧名字吗？</h3>
+  <h3>Q6：改了名字，别人还能 @ 我旧名字吗？</h3>
   <p>旧名字立即失效，@ 旧名字不会通知到你，请让对方改用新名字。改名额度是滚动 5 个月内最多 2 次，用户名和昵称共用，同一次同时改两项会消耗 2 次。</p>
 
-  <h3>Q6：发帖提示「额度已用完」？</h3>
+  <h3>Q7：发帖提示「额度已用完」？</h3>
   <p>管理员对你在这个版面设了发帖上限。页面会显示「预计什么时候可以再发」。注意计数包含主题、回复以及已删除的内容，删帖不能重置额度；需要调整规则请联系管理员，不用反复尝试发帖。</p>
 
-  <h3>Q7：上传图片失败？</h3>
-  <p>确认格式是 JPG / PNG / GIF / WebP 且单张 ≤5MB；文件头与扩展名不符会被拒绝，改扩展名没有用。头像会自动裁剪成 256×256；个人主页背景 / 全站背景只有贡献者及以上角色能设置。</p>
+  <h3>Q8：上传图片失败？</h3>
+  <p>确认格式是 JPG / PNG / GIF / WebP 且单张 ≤5MB；文件头与扩展名不符会被拒绝，改扩展名没有用。头像会统一处理成 256×256 方形（裁剪过的只缩放并补白底，不再二次裁切）；个人主页背景 / 全站背景只有贡献者及以上角色能设置。</p>
 
-  <h3>Q8：搜索结果不全？</h3>
-  <p>搜索是应用内解密扫描，只扫描最近 5000 条主题 / 回复，最多返回 000 个主题。这是内容加密、无法建全文索引的取舍；数据量大时会慢一些，关键词尽量具体。</p>
+  <h3>Q9：搜索结果不全？</h3>
+  <p>搜索是应用内解密扫描，只扫描最近 5000 条主题 / 回复，最多返回 100 个主题。这是内容加密、无法建全文索引的取舍；数据量大时会慢一些，关键词尽量具体。</p>
 
-  <h3>Q9：能看到谁看过我的帖子吗？</h3>
+  <h3>Q10：能看到谁看过我的帖子吗？</h3>
   <p>不能，站点不记录浏览行为，也没有访客列表或阅读统计。</p>
 
-  <h3>Q00：手机上能用吗？</h3>
+  <h3>Q11：手机上能用吗？</h3>
   <p>可以，界面自适应为单列布局；发帖、上传图片、点赞、通知都支持，用手机浏览器直接访问即可。</p>
 
-  <h3>Q00：图片怎么居中？</h3>
+  <h3>Q12：图片怎么居中？</h3>
   <p>在图片语法后面加对齐标记：<code>![说明](图片地址){align=center}</code>，可选 <code>left</code> / <code>center</code> / <code>right</code>，分别靠左、居中、靠右；不写 <code>{align=…}</code> 就按默认行内显示。标记要紧跟在右括号后面，中间不要加空格。</p>
 
-  <h3>Q02：代码卡片为什么重复出现或不显示？</h3>
+  <h3>Q13：代码卡片为什么重复出现或不显示？</h3>
   <p>正文里用 <code>[[card:编号]]</code> 内嵌的卡片不会再在主题底部重复展示，这是正常的去重；每帖最多 7 个标记，超过 7 个保存会直接报错，不会自动截断。如果内嵌位置显示「[代码卡片不可用]」，说明卡片已被管理员下架或编号不存在；如果只是空白，多半是卡片内 JS 报错或被沙箱 CSP 拦住了网络请求，可以打开浏览器控制台看具体错误。</p>
 
   <h2 id="dev-faq">二、开发者 / 运维常见问题</h2>
   <p>以下假设你已经在服务器上部署过本站，能编辑 <code>.env</code> 与 systemd unit，并备份过数据库和上传目录；示例命令里的路径请按实际项目目录替换。</p>
 
-  <h3>Q0：密钥丢失会怎样？</h3>
+  <h3>Q1：密钥丢失会怎样？</h3>
   <p><code>DATA_ENC_KEY</code> 或 <code>BIDX_KEY</code> 丢失后，数据库里的密文无法解密，上传的加密文件同样读不出；启动时的指纹自检还会在密钥与库不匹配时直接拒绝启动。唯一的恢复手段是离线备份的密钥，所以密钥必须与数据库备份<strong>分开存放</strong>。只拿到 <code>forum.db</code> 而没有密钥，内容等同于永久丢失。</p>
 
   <h3>Q2：如何重置站主密码？</h3>
   <p>首选登录页「忘记密码」走 SMTP 重置。若 2FA 也丢了，先在服务器本机执行 <code>python reset_2fa.py owner</code>（会写 <code>audit.log</code>），再走找回流程。注意 <code>init_db.py</code> 不会覆盖已有站主，重跑初始化没用；必要时只能在服务器上用 Flask shell 修改密码哈希（先备份数据库，只改密码哈希，不要动加密列）。</p>
 
-  <h3>Q3：Python 3.03 装不上 Pillow？</h3>
-  <p><code>requirements.txt</code> 锁定的是方案版本，<code>Pillow==00.4.0</code> 没有 3.03 的轮子。可以改用 3.00 / 3.02 的虚拟环境，或临时放宽 Pillow 版本（例如装 <code>Pillow&gt;=00</code>）后再安装其余依赖，装完记得验证上传与头像裁剪。</p>
+  <h3>Q3：Python 3.13 装不上 Pillow？</h3>
+  <p><code>requirements.txt</code> 锁定的是方案版本，<code>Pillow==10.4.0</code> 没有 3.13 的轮子。可以改用 3.11 / 3.12 的虚拟环境，或临时放宽 Pillow 版本（例如装 <code>Pillow&gt;=11</code>）后再安装其余依赖，装完记得验证上传与头像裁剪。</p>
 
   <h3>Q4：能否多进程部署？</h3>
   <p>可以，但要改两件事：内存滑动窗口限速只在单进程内有效，多进程需换成 Nginx <code>limit_req</code> 或 Redis；SQLite 应保持单写入者（WAL 足够小流量）。默认 Waitress 单进程 4 线程已经够用，多机共享同一个 SQLite 文件不建议。</p>
@@ -100,7 +104,7 @@
   <p>当前设计是故意只提供邀请制。需要新增注册路由，并加上验证码 / 邮箱验证与防滥用限速，复用现有的开号逻辑；同时要处理用户名、昵称、邮箱的盲索引唯一性，以及首登强制改密与 2FA 引导。改动会涉及 <code>auth.py</code>、模板与 <code>verify.py</code>。</p>
 
   <h3>Q6：如何换域名 / 迁移机器？</h3>
-  <p>改 <code>SITE_URL</code>（<code>https://</code> 开头会自动开启 Secure Cookie）、反向代理后设 <code>TRUST_PROXY=0</code>，并同步更新 Nginx <code>server_name</code> 与证书、SMTP 链接域名。迁移时复制 <code>.env</code>（三把密钥保持一致）、<code>forum.db</code> 与 <code>uploads/</code>；密钥与库内指纹不符会拒绝启动，确实要换密钥请先跑 <code>rotate_keys.py</code>。</p>
+  <p>改 <code>SITE_URL</code>（<code>https://</code> 开头会自动开启 Secure Cookie）、反向代理后设 <code>TRUST_PROXY=1</code>，并同步更新 Nginx <code>server_name</code> 与证书、SMTP 链接域名。迁移时复制 <code>.env</code>（三把密钥保持一致）、<code>forum.db</code> 与 <code>uploads/</code>；密钥与库内指纹不符会拒绝启动，确实要换密钥请先跑 <code>rotate_keys.py</code>。</p>
 
   <h3>Q7：SQLite 并发够用吗？</h3>
   <p>WAL 模式下读可以并发、写是串行的，几十人规模完全够用。保持单写入者、不要多进程同时写同一个文件；备份用 <code>sqlite3 forum.db ".backup ..."</code> 做一致性快照，不要直接复制正在写入的数据库文件。</p>
@@ -111,7 +115,7 @@
   <h3>Q9：如何加一个页面？</h3>
   <p>在对应蓝图（<code>forum.py</code> / <code>auth.py</code> / <code>admin.py</code>）里加 <code>@bp.route</code>，注意是否需要 <code>@login_required</code>、<code>@admin_required</code>、<code>@owner_required</code>；新建模板 <code>extends "base.html"</code>，表单带 <code>csrf_token</code> 隐藏域；新表 / 新列优先改 <code>models.py</code> 依赖 <code>create_all</code>，给已有表加列要走 <code>_ensure_schema()</code> 的 <code>ALTER TABLE</code>；最后在 <code>verify.py</code> 加检查。</p>
 
-  <h3>Q00：如何加一条验收检查？</h3>
+  <h3>Q10：如何加一条验收检查？</h3>
   <p>在 <code>verify.py</code> 里追加 <code>check("名字", 条件, 实际值)</code>，脚本最后统一汇总。它使用独立数据目录 <code>verify-out/</code>，不会碰开发库；<code>Client</code> 会自动记忆并携带 CSRF token。改名额度、发帖限额这类依赖真实时间的用例，可以直接改数据库里的时间戳来模拟窗口滚动。</p>
 
   <h2 id="trouble">三、排错速查表</h2>
@@ -119,16 +123,16 @@
     <thead><tr><th>现象</th><th>可能原因</th><th>处理</th></tr></thead>
     <tbody>
       <tr><td>启动即退出，日志报密钥 / 指纹错误</td><td><code>DATA_ENC_KEY</code> 缺失，或与数据库内 <code>meta.enc_check</code> 指纹不匹配（换了库或换了密钥）</td><td>用备份中的原密钥启动；确实要换密钥先跑 <code>rotate_keys.py</code> 全量重加密，不要手改 <code>meta</code></td></tr>
-      <tr><td>登录成功后又一直跳回登录页</td><td>HTTPS 下 Secure Cookie 与访问协议不一致；反向代理未设 <code>TRUST_PROXY=0</code>；<code>SITE_URL</code> 与真实域名不符；换域名后旧 Cookie 失效</td><td>统一用 https 访问，<code>SITE_URL</code> 与 <code>server_name</code> 保持一致并设 <code>TRUST_PROXY=0</code>；本地 http 调试可临时 <code>SESSION_COOKIE_SECURE=0</code></td></tr>
-      <tr><td>上传图片或发长帖返回 403</td><td>Nginx <code>client_max_body_size</code> 默认 0m 太小；图片超过 5MB</td><td>把 Nginx 调到 <code>20m</code> 并重载；压缩图片到 5MB 以内，检查文件头与扩展名一致</td></tr>
-      <tr><td>操作被拒绝，日志有 429 / 限速</td><td>登录失败 5 次、发帖间隔 05 秒、举报每天 00 次；或代理层 <code>limit_req</code> 触发</td><td>等待对应时间窗结束；确认是应用内存限速还是 Nginx；多进程部署要把内存限速换成 Nginx / Redis 级别</td></tr>
+      <tr><td>登录成功后又一直跳回登录页</td><td>HTTPS 下 Secure Cookie 与访问协议不一致；反向代理未设 <code>TRUST_PROXY=1</code>；<code>SITE_URL</code> 与真实域名不符；换域名后旧 Cookie 失效</td><td>统一用 https 访问，<code>SITE_URL</code> 与 <code>server_name</code> 保持一致并设 <code>TRUST_PROXY=1</code>；本地 http 调试可临时 <code>SESSION_COOKIE_SECURE=0</code></td></tr>
+      <tr><td>上传图片或发长帖返回 413</td><td>Nginx <code>client_max_body_size</code> 默认 1m 太小；图片超过 5MB</td><td>把 Nginx 调到 <code>21m</code> 并重载；压缩图片到 5MB 以内，检查文件头与扩展名一致</td></tr>
+      <tr><td>操作被拒绝，日志有 429 / 限速</td><td>登录失败 5 次、发帖间隔 15 秒、举报每天 10 次；或代理层 <code>limit_req</code> 触发</td><td>等待对应时间窗结束；确认是应用内存限速还是 Nginx；多进程部署要把内存限速换成 Nginx / Redis 级别</td></tr>
       <tr><td>附件链接 404 或打不开</td><td>未登录、不是作者 / 管理岗；<code>FORUM_UPLOADS</code> 指向的目录里没有对应文件；恢复备份时漏了 <code>uploads/</code></td><td>用有权账号登录；核对 <code>FORUM_UPLOADS</code> 路径与附件元数据；从备份恢复 <code>uploads/</code>（文件是加密落盘的，密钥也要一致）</td></tr>
       <tr><td>代码卡片一片空白</td><td>卡片内 JS 报错；或尝试发网络请求 / 读 Cookie / 跳转，被 CSP 拦下（<code>connect-src 'none'</code>、无 <code>allow-same-origin</code>）</td><td>打开浏览器控制台看具体报错；去掉网络请求与外部资源，只保留内联 HTML/CSS/JS</td></tr>
       <tr><td>GitHub Pages 上访问新页面 404</td><td>页面没提交到 <code>docs/</code>；文件名大小写或中文路径与链接不一致；Pages 还没构建完成</td><td>确认文件在仓库 <code>docs/</code> 目录并已推送，等待 Pages 构建；站内一律用相对链接，中文文件名保持原样（如 <code>./使用指南.md</code>）</td></tr>
       <tr><td>2FA 动态码始终错误</td><td>手机时间未自动同步；迁移或重置后验证器里的旧密钥已失效</td><td>开启手机自动校时；用恢复码登录后重新绑定；恢复码也用完则请管理员 / 站主执行 <code>reset_2fa.py</code></td></tr>
-      <tr><td>设置头衔颜色或背景被拒绝</td><td>蓝色系头衔（色相 080°~270°）仅管理岗可设；自定义背景要求贡献者及以上角色</td><td>改用非蓝色系颜色；需要背景权限可请站主提升角色，普通会员无法绕过服务端校验</td></tr>
-      <tr><td>举报提交失败或没有反应</td><td>当天已达 00 次上限；同一内容已举报且管理员尚未处理；目标内容刚被删除</td><td>等次日额度恢复或等处理完成；已删除内容无需再举报，确有需要可直接站内联系管理员</td></tr>
-      <tr><td>搜索很慢或结果很少</td><td>解密扫描最近 5000 条、最多返回 000 个主题，属于设计取舍</td><td>缩小关键词范围、换更具体的词；数据量大时接受等待，或由部署者评估后续方案</td></tr>
+      <tr><td>设置头衔颜色或背景被拒绝</td><td>蓝色系头衔（色相 180°~270°）仅管理岗可设；自定义背景要求贡献者及以上角色</td><td>改用非蓝色系颜色；需要背景权限可请站主提升角色，普通会员无法绕过服务端校验</td></tr>
+      <tr><td>举报提交失败或没有反应</td><td>当天已达 10 次上限；同一内容已举报且管理员尚未处理；目标内容刚被删除</td><td>等次日额度恢复或等处理完成；已删除内容无需再举报，确有需要可直接站内联系管理员</td></tr>
+      <tr><td>搜索很慢或结果很少</td><td>解密扫描最近 5000 条、最多返回 100 个主题，属于设计取舍</td><td>缩小关键词范围、换更具体的词；数据量大时接受等待，或由部署者评估后续方案</td></tr>
       <tr><td>正文里的图片不居中 / 对齐不生效</td><td>没写 <code>{align=…}</code>，或标记与图片语法之间多了空格 / 漏了右括号</td><td>写成 <code>![说明](地址){align=center}</code> 这种紧邻形式；可选 left / center / right</td></tr>
       <tr><td>内嵌的代码卡片不显示或提示「[代码卡片不可用]」</td><td>卡片已被管理员下架、编号填错；或单篇正文超过 7 个 <code>[[card:N]]</code> 导致保存失败</td><td>重新创建卡片并复制新编号；确认一篇正文最多 7 个标记；卡片空白时看控制台是否 JS 报错或被 CSP 拦截</td></tr>
     </tbody>

@@ -79,7 +79,7 @@
     <a class="card" href="./guide.html">
       <div class="kicker">User guide</div>
       <h3>用户使用指南</h3>
-      <p>面向普通会员：登录、发帖、图片裁剪与对齐、Markdown、内嵌代码卡片、@提及、改名额度、发帖限额、举报与隐私。</p>
+      <p>面向普通会员：怎么拿到账号与注册说明页、登录、发帖、图片裁剪（含旋转 90°）与对齐、Markdown、内嵌代码卡片、@提及、改名额度、发帖限额、举报与隐私。</p>
     </a>
     <a class="card" href="./faq.html">
       <div class="kicker">FAQ</div>
@@ -94,7 +94,7 @@
     <li><strong>内容加密</strong>：标题、正文、草稿、代码卡片、举报说明等敏感字段以 AES-256-GCM 加密存储，密钥只在环境变量里；</li>
     <li><strong>可查但不可逆</strong>：需要对用户名 / 昵称 / 邮箱做精确查找，因此另存 HMAC-SHA256 盲索引，只能回答"是不是同一个人"；</li>
     <li><strong>可运维</strong>：单机单进程、SQLite 单文件、无外部依赖；密钥可在线轮换，轮换失败不会留下半新半旧的数据；</li>
-    <li><strong>可验证</strong>：仓库自带 <code>verify.py</code>（212 项端到端检查）与 <code>verify_ops.py</code>（10 项运维检查）。</li>
+    <li><strong>可验证</strong>：仓库自带 <code>verify.py</code>（220 项端到端检查）与 <code>verify_ops.py</code>（10 项运维检查）。</li>
   </ul>
 
   <h2>技术栈</h2>
@@ -106,17 +106,17 @@
       <tr><td>认证</td><td>Flask-Login + Flask-WTF</td><td>会话、登录墙、CSRF 保护</td></tr>
       <tr><td>密码学</td><td>cryptography（AES-256-GCM / HMAC-SHA256）</td><td>字段加密、盲索引、令牌哈希</td></tr>
       <tr><td>内容</td><td>Markdown + bleach</td><td>渲染与白名单清洗、@提及后处理</td></tr>
-      <tr><td>图片</td><td>Pillow</td><td>真实格式校验、头像裁剪</td></tr>
+      <tr><td>图片</td><td>Pillow</td><td>真实格式校验、头像归一化（256×256）</td></tr>
       <tr><td>2FA</td><td>pyotp + qrcode</td><td>TOTP 动态码与二维码</td></tr>
       <tr><td>服务</td><td>Waitress</td><td>4 线程 WSGI，Nginx 前置</td></tr>
     </tbody>
   </table>
 
   <div class="note">
-    <strong>本轮新增（写作与账号）</strong>
-    发帖选图后可先拖动框选裁剪（确认裁剪 / 使用原图 / 取消），头像再由服务端统一裁成 256×256；正文图片支持 <code>{align=left|center|right}</code> 对齐，不写则保持行内。
-    正文还能用 <code>[[card:N]]</code> 在任意位置内嵌代码卡片（每帖最多 7 个，内嵌后不再在主题底部重复展示）。
-    账号与治理侧同步更新：用户名含 <code>test</code> 的测试账号只读；站点官方号权限同贡献者、发帖不限量、2FA 独立且站主不可管辖；发帖限额支持按版面 / 按角色设置。
+    <strong>近期新增（账号与图片）</strong>
+    新增公开的<strong>注册说明页</strong> <code>/register</code>：说明正文由站主在「后台 → 注册页说明」编辑（Markdown，留空用默认），页面邮箱框按账号状态发送激活 / 重置邮件，同一 IP 每小时最多 5 次；登录页底部有入口，已登录访问该页会得到 404。
+    裁剪框新增「旋转 90°」（可连点，顺时针）；头像若已在前端裁剪，服务端只等比缩放到 256 内并白底补方，不再二次裁切，未裁剪才居中裁成 256。
+    此前一轮的发帖选图裁剪（确认裁剪 / 使用原图 / 取消）、<code>{align=left|center|right}</code> 图片对齐、<code>[[card:N]]</code> 正文内嵌代码卡片（每帖最多 7 个），以及测试账号只读、站点官方号、按版面 / 角色发帖限额都保持不变。
   </div>
 
   <h2>快速开始</h2>
@@ -139,9 +139,9 @@ python run.py                                 # 默认 127.0.0.1:8000</code></pr
   names.py      用户名 / 昵称规则、5 个月滚动改名额度
   limits.py     发帖限额：按「用户 × 版面」的滚动时间窗配额
   helpers.py    Markdown+bleach、@提及、限速、分页、颜色校验
-  auth.py       登录 / 2FA / 激活找回 / 改密 / 个人设置 / 改名
+  auth.py       登录 / 2FA / 激活找回 / 改密 / 个人设置 / 改名 / 注册说明页
   forum.py      版块、主题、楼层、软删除、收藏、草稿、搜索、沙箱、举报、指南页
-  admin.py      举报处理、版块、置顶加精、头像治理、卡片下架、发帖限额、账号管理
+  admin.py      举报处理、版块、置顶加精、头像治理、卡片下架、发帖限额、账号管理、注册页说明编辑
   api.py        点赞、上传、草稿、卡片、通知未读
   attachment.py 鉴权解密输出
   templates/    Jinja2 模板（含 base 与宏）

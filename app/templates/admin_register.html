@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}注册页说明 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>注册页说明</h1>
+  <div class="row">
+    <a class="small" href="{{ url_for('admin.dashboard') }}">← 后台首页</a>
+    <a class="small" href="{{ url_for('auth.register') }}" target="_blank" rel="noopener">预览 /register</a>
+  </div>
+</div>
+
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h2>说明正文（Markdown）</h2>
+  <p class="hint">
+    这段文字会显示在 <code>/register</code> 页顶部，只有站主能改；留空则使用内置默认说明。
+    已登录用户访问 <code>/register</code> 会得到 404。
+  </p>
+  <textarea name="intro" maxlength="8000" rows="12" class="mono"
+            placeholder="{{ default_intro }}">{{ intro }}</textarea>
+  <div class="form-actions">
+    <button class="btn" type="submit">保存说明</button>
+    <a class="btn btn-ghost" href="{{ url_for('admin.dashboard') }}">取消</a>
+  </div>
+</form>
+
+<div class="card">
+  <h2>默认说明（供参考）</h2>
+  <pre class="mono" style="white-space:pre-wrap">{{ default_intro }}</pre>
+</div>
+{% endblock %}

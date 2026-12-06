@@ -29,6 +29,7 @@ from .helpers import (
     clear_login_failures,
     clear_totp_failures,
     client_ip,
+    limiter,
     login_blocked,
     login_retry_after,
     record_login_failure,
@@ -39,7 +40,7 @@ from .helpers import (
     valid_hex_color,
 )
 from .mail import send_activation_mail, send_reset_mail, smtp_configured
-from .models import Attachment, EmailToken, RecoveryCode, User, utcnow
+from .models import Attachment, EmailToken, Meta, RecoveryCode, User, utcnow
 from .names import (
     name_change_state,
     normalized,
@@ -57,6 +58,21 @@ ACTIVATE_TTL = timedelta(hours=48)
 RESET_TTL = timedelta(minutes=30)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+REGISTER_INTRO_KEY = "register_intro"
+DEFAULT_REGISTER_INTRO = """## 如何加入豆浆论坛
+
+1. 联系站主，告诉他你希望使用的**邮箱**（账号由站主开通，不开放自助注册）。
+2. 站主开通后，回到本页，在下方输入**同一个邮箱**并提交。
+3. 你会收到一封激活邮件，点开链接设置密码，账号随即生效。
+4. 首次登录会强制改密，建议顺手绑定两步验证（2FA）。
+
+没有收到邮件？先检查垃圾箱；仍没有的话请联系站主核对邮箱。"""
+
+
+def register_intro():
+    row = db.session.get(Meta, REGISTER_INTRO_KEY)
+    return (row.value if row is not None and row.value.strip() else DEFAULT_REGISTER_INTRO)
 
 
 # --------------------------------------------------------------------------- #
@@ -586,3 +602,40 @@ def profile():
         return redirect(url_for("auth.profile"))
 
     return render_template("settings_profile.html", state=name_change_state(current_user))
+
+
+# --------------------------------------------------------------------------- #
+# 注册说明页（公开；仅站主可编辑说明；已登录用户 404）
+# --------------------------------------------------------------------------- #
+
+@bp.route("/register", methods=["GET", "POST"])
+def register():
+    if current_user.is_authenticated:
+        abort(404)
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip()
+        user = User.find_by_email(email) if EMAIL_RE.fullmatch(email) else None
+        if not EMAIL_RE.fullmatch(email):
+            flash("邮箱格式不正确", "error")
+        elif user is None:
+            flash("没有找到该邮箱对应的账号，请按上面的说明联系站主开通", "error")
+        elif not smtp_configured():
+            flash("站点暂未配置邮件服务，请直接联系站主开通账号", "warn")
+        elif limiter.too_many("register:%s" % client_ip(), 5, 3600):
+            flash("操作过于频繁，请稍后再试", "error")
+        else:
+            limiter.hit("register:%s" % client_ip(), 3600)
+            if not user.is_active or not user.password_hash:
+                token = _issue_email_token(user, "activate", ACTIVATE_TTL)
+                if send_activation_mail(user, token, current_app.config["SITE_URL"]):
+                    flash("激活邮件已发送，请查收（含垃圾箱）", "success")
+                else:
+                    flash("邮件发送失败，请稍后再试", "error")
+            else:
+                token = _issue_email_token(user, "reset", RESET_TTL)
+                if send_reset_mail(user, token, current_app.config["SITE_URL"]):
+                    flash("该邮箱已激活，已发送重置密码邮件（30 分钟内有效）", "success")
+                else:
+                    flash("邮件发送失败，请稍后再试", "error")
+        return redirect(url_for("auth.register"))
+    return render_template("register.html", intro=register_intro())

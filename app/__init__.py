@@ -19,6 +19,7 @@ OPEN_ENDPOINTS = {
     "auth.activate",
     "auth.forgot",
     "auth.reset",
+    "auth.register",
     "static",
 }
 

@@ -39,10 +39,10 @@
 
 | 领域 | 能力 |
 |------|------|
-| 账号 | 邀请制（站主/管理员开号）；邮件激活或临时密码；首登强制改密；四级角色 `owner / admin / contributor / member`；只读测试账号与站点官方号 |
+| 账号 | 邀请制（站主/管理员开号）；公开的**注册说明页** `/register`（说明由站主在后台编辑，可按邮箱状态发激活 / 重置邮件）；邮件激活或临时密码；首登强制改密；四级角色 `owner / admin / contributor / member`；只读测试账号与站点官方号 |
 | 安全 | 字段级 AES-256-GCM 加密、HMAC 盲索引、启动密钥自检、TOTP 两步验证（管理岗强制）、一次性恢复码、登录与验证码限速、CSRF 全站开启 |
 | 内容 | 版块、主题、楼层回复（软删除保留楼号）、编辑、置顶、加精、Markdown + 白名单清洗 |
-| 图片 | 真实格式校验与加密落盘；选择后前端 canvas 裁剪（可「使用原图」跳过）；Markdown 图片对齐标记 `{align=left}` / `{align=center}` / `{align=right}`；头像服务端居中裁成 256×256 |
+| 图片 | 真实格式校验与加密落盘；选择后前端 canvas 裁剪（可「旋转 90°」、可「使用原图」跳过）；Markdown 图片对齐标记 `{align=left}` / `{align=center}` / `{align=right}`；头像统一为 256×256（裁剪过的只缩放 + 白底补方，不再二次裁切） |
 | 代码卡片 | 主题页底部创建，`[[card:N]]` 在正文任意位置内嵌（每帖最多 7 个），iframe 沙箱 + 严格 CSP；下架保留原代码 |
 | 互动 | @提及（用户名或昵称均可）、站内通知与未读角标、点赞、收藏、草稿自动保存、应用内解密搜索 |
 | 名称 | 用户名（英文数字连字符）+ 昵称（可中文），界面只显示昵称；滚动 5 个月 2 次改名额度，用户名与昵称共用 |
@@ -62,7 +62,7 @@
 | 数据库 | SQLite（WAL，`foreign_keys=ON`） | 单文件、可备份、够用 |
 | 加密 | cryptography（AES-256-GCM） | 字段级加密 + HMAC-SHA256 盲索引 |
 | 渲染 | Markdown + bleach | 白名单过滤，`@提及`、图片对齐、`[[card:N]]` 内嵌后处理 |
-| 图片 | Pillow | 真实格式校验、头像服务端裁剪（256×256） |
+| 图片 | Pillow | 真实格式校验、头像归一化（256×256，裁剪过的只缩放补方） |
 | 2FA | pyotp + qrcode | TOTP，含 ±1 时间窗 |
 | WSGI | Waitress | 默认 4 线程，单进程 |
 
@@ -142,12 +142,13 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 
 面向普通用户的完整手册在 [`docs/使用指南.md`](docs/使用指南.md)，内容包括：
 
+- 拿账号与注册说明页（公开页面、邮箱框会发哪些邮件）
 - 第一次使用（激活 / 改密 / 绑定 2FA / 恢复码）
 - 界面导览、浏览与搜索
 - 发帖、Markdown 语法（含图片对齐与正文内嵌代码卡片）、楼层规则、编辑与删除
-- 图片上传与裁剪、@提及与通知、收藏 / 草稿 / 点赞
+- 图片上传与裁剪（含旋转 90° 与头像归一化）、@提及与通知、收藏 / 草稿 / 点赞
 - 个人形象、**改名规则与额度**、**发帖限额（按用户 / 版面 / 角色）**、举报流程
-- 安全与隐私、10 条常见问题
+- 安全与隐私、11 条常见问题
 
 同一份文档由 `/about` 路由渲染成站内「指南」页面（顶栏与页脚都有入口），**改 `docs/使用指南.md` 即改页面**，不需要改模板。
 
@@ -167,9 +168,9 @@ app/
   limits.py       发帖限额：按用户 / 版面 / 角色的滚动时间窗配额与计数
   helpers.py      Markdown+bleach 渲染、@提及、限速、头衔颜色校验、分页
   mail.py         SMTP 发信（465 SSL / 587 STARTTLS），未配置时降级
-  auth.py         登录/退出、2FA、激活/找回、改密、个人设置、改名
+  auth.py         登录/退出、2FA、激活/找回、改密、个人设置、改名、注册说明页
   forum.py        版块、主题、楼层、编辑、软删除、收藏、草稿、搜索、主页、沙箱、举报、指南页
-  admin.py        举报处理、版块、置顶加精、头像治理、代码卡片下架、发帖限额、站主账号管理
+  admin.py        举报处理、版块、置顶加精、头像治理、代码卡片下架、发帖限额、站主账号管理、注册页说明编辑
   attachment.py   鉴权解密输出（内联/下载、nosniff）
   api.py          点赞、上传、草稿、代码卡片、通知未读/已读
   templates/      Jinja2 模板（含 base 与宏、深色模式、沙箱卡片）
@@ -187,7 +188,7 @@ run.py            Waitress 启动
 bootstrap.py      本地 .deps/ 引导（可选，不存在时无副作用）
 rotate_keys.py    密钥在线轮换（全量重加密 + 盲索引重建 + 上传文件重加密）
 reset_2fa.py      站主 2FA 应急重置（本机执行，写 audit.log）
-verify.py         端到端验收（212 项）
+verify.py         端到端验收（220 项）
 verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始化幂等）
 check_docs.py     文档站自检：内部链接、标签闭合、样式脚本引用
 ```
@@ -269,13 +270,32 @@ check_docs.py     文档站自检：内部链接、标签闭合、样式脚本�
 - 官方号由 `init_official.py` 创建：密码复制站主当前的密码哈希（因此与站主一致），两步验证独立绑定；
 - 每次发版由部署脚本调用 `announce.py`，以官方号在「公告与反馈」版发一条置顶通知（提交信息作为正文）。
 
+### 注册说明页与开号邮件
+
+`/register` 在登录墙之外（列在 `OPEN_ENDPOINTS` 里）：页面顶部是「加入 <站名>」说明，正文按 Markdown 渲染，由站主在「后台 → 注册页说明」（`/admin/register`）编辑，存在 `meta` 表的 `register_intro` 键里；没有记录或内容留空时回落到 `app/auth.py::DEFAULT_REGISTER_INTRO` 的内置说明。**已登录用户访问 `/register` 直接 404**，站内不会出现「再注册一个」的入口；登录页有「注册说明」链接，未登录时可看。
+
+页面尾部的邮箱框只用来触发邮件，**不提供自助注册**。提交后按邮箱状态分支：
+
+| 情况 | 处理 |
+|------|------|
+| 邮箱格式不合法 | 提示「邮箱格式不正确」，不查库 |
+| 邮箱没有对应账号 | 提示按页面说明联系站主开通 |
+| 账号存在但未激活（或还没有密码哈希） | 签发 48 小时有效的激活令牌，发送激活邮件 |
+| 账号已激活 | 签发 30 分钟有效的重置令牌，发送重置密码邮件 |
+| 站点未配置 SMTP | 提示直接联系站主，不发信 |
+| 同一 IP 每小时超过 5 次 | 提示操作过于频繁（`helpers.limiter`，按 IP 的滑动窗口） |
+
+两种令牌都复用 `email_tokens`（只存 SHA-256、一次性、签发时作废同类旧令牌），链接分别指向 `/activate/<token>` 与 `/reset/<token>`。
+
 ### 内容渲染与 XSS
 
 Markdown → HTML 后经 bleach 白名单（`p/strong/em/blockquote/code/pre/a/ul/ol/li/h1-h6/table/img/span/sup/sub` 等），只允许 `http/https/mailto` 协议；`@提及` 在清洗后的文本节点上替换成站内链接，跳过 `<pre>/<code>/<a>`。
 
 ### 图片裁剪与正文语法
 
-**前端 canvas 裁剪**（`app/static/main.js`）：所有带 `data-upload-purpose` 的图片输入（正文图片、头像、背景）在选中文件后先打开裁剪框，用 Pointer Events 在图上拖动框选。点「确认裁剪」时按 `naturalWidth / offsetWidth` 把显示坐标换回原图坐标，画进 `<canvas>` 再 `toBlob` 成 PNG 上传；点「使用原图」直接上传原文件；点「取消」清空本次选择。头像上传后服务端（`app/api.py`）还会用 Pillow 居中裁成 256×256 方形。
+**前端 canvas 裁剪**（`app/static/main.js`）：所有带 `data-upload-purpose` 的图片输入（正文图片、头像、背景）在选中文件后先打开裁剪框，用 Pointer Events 在图上拖动框选。点「旋转 90°」把当前图顺时针转 90° 后重新打开裁剪框（可连续点，每次转 90°，旋转后需要重新框选）；点「确认裁剪」时按 `naturalWidth / offsetWidth` 把显示坐标换回原图坐标，画进 `<canvas>` 再 `toBlob` 成 PNG 上传（带上 `cropped=1`）；点「使用原图」直接上传原文件；点「取消」清空本次选择。
+
+**头像归一化**（`app/api.py`）：前端传了 `cropped=1` 时，服务端认为构图已由用户确认，只把图等比缩放到 256 以内，再用白底补成 256×256 方形（不裁切、不丢边缘）；只有没带 `cropped=1` 的旧路径（如直接「使用原图」或非前端上传）才居中裁 256×256。两种结果统一转 JPEG 加密落盘。
 
 **图片对齐标记**：渲染前 `_preprocess_images()` 把 `![alt](url){align=left}`、`{align=center}`、`{align=right}` 转成带 `data-align` 的 `<img>`，bleach 白名单保留该属性；清洗后 `_wrap_aligned_images()` 再包一层 `<span class="img-align-…">`，由 CSS 控制对齐。不写标记的图片不包裹，保持默认行内。
 
@@ -307,7 +327,7 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | 表 | 用途 | 关键列 |
 |----|------|--------|
 | `users` | 账号 | `username_enc` / `username_bidx` / `nickname_enc` / `nickname_bidx` / `email_enc` / `password_hash` / `role` / `totp_secret_enc` |
-| `meta` | 键值元数据 | `enc_check` 密钥指纹 |
+| `meta` | 键值元数据 | `enc_check` 密钥指纹；`register_intro` 注册页说明（公开文案，明文 Markdown，不加密） |
 | `boards` | 版块 | `slug`、`sort_order` |
 | `topics` | 主题 | `board_id`、`author_id`、`title_enc`、`content_enc`、`is_pinned/is_digest/is_deleted`、`last_reply_at` |
 | `posts` | 回复（楼层） | `topic_id` + `floor` 唯一、`content_enc` |
@@ -348,6 +368,7 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/sandbox/<cid>` | GET | 代码卡片沙箱 | 登录 |
 | `/attachment/<aid>` | GET | 解密输出附件 | 登录（任意已登录用户，附件 id 可枚举，取舍见安全页） |
 | `/login`、`/login/2fa` | GET/POST | 登录与两步验证 | 公开 |
+| `/register` | GET/POST | 注册说明页：站主可编辑的开号说明 + 邮箱框（按邮箱状态发激活 / 重置邮件，不开放自助注册） | 公开（已登录访问 404） |
 | `/logout` | GET | 退出 | 登录 |
 | `/activate/<token>`、`/forgot`、`/reset/<token>` | GET/POST | 激活、找回 | 公开 |
 | `/settings/password`、`/settings/profile`、`/settings/name` | GET/POST | 个人设置、改名 | 登录 |
@@ -377,6 +398,7 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/admin/limits`、`/admin/limits/<uid>` | GET/POST | 发帖限额列表 / 编辑 | 管理岗 |
 | `/admin/limits/<uid>/<lid>/toggle`、`/delete` | POST | 启用停用 / 删除限额 | 管理岗 |
 | `/admin/users`、`/admin/users/new` | GET/POST | 账号列表 / 开号 | 站主 |
+| `/admin/register` | GET/POST | 编辑注册说明页正文（Markdown，存 `meta.register_intro`） | 站主 |
 | `/admin/users/<uid>/{ban,unban,role,title,reset,2fa/reset}` | POST | 封禁、改角色、头衔、重置 | 站主 |
 
 ---
@@ -420,11 +442,11 @@ check("名字", 条件, 实际值)          # 直接追加；脚本最后统一�
 ## 测试与验收
 
 ```bash
-python verify.py        # 212 项端到端检查
+python verify.py        # 220 项端到端检查
 python verify_ops.py    # 10 项运维检查（需先跑 verify.py）
 ```
 
-`verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、图片对齐标记、正文内嵌代码卡片及 7 个上限、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、测试账号只读、站点官方号、指南页渲染、登录限速、密文落库抽样。
+`verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、图片对齐标记、正文内嵌代码卡片及 7 个上限、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、测试账号只读、站点官方号、注册说明页（公开访问 / 已登录 404 / 说明可编辑 / 未知邮箱与未配 SMTP 的提示 / 邮箱格式校验）、指南页渲染、登录限速、密文落库抽样。
 
 `verify_ops.py` 覆盖：密钥轮换后可读、旧密钥拒绝启动、盲索引可查、上传文件可解密、`init_db.py` 幂等。
 
@@ -501,7 +523,7 @@ A：`requirements.txt` 锁定的是方案版本（Pillow 10.4.0 无 3.13 轮子�
 A：可以，但要把内存限速换成 Nginx 或 Redis 级别；SQLite 建议保持单写入者（WAL 已足够小流量）。
 
 **Q：怎么改成开放注册？**
-A：需要新增注册路由与验证码/邮箱验证，并对接开号逻辑；当前设计是邀请制，故意不提供。
+A：需要新增注册路由与验证码/邮箱验证，并对接开号逻辑；当前设计是邀请制，故意不提供。公开的 `/register` 只是给未登录访客看的开号说明 + 按邮箱触发激活 / 重置邮件，不是注册接口，不创建账号。
 
 ---
 

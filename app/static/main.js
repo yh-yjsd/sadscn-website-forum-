@@ -140,13 +140,15 @@
   }
 
   /* ---------- 图片上传（含裁剪） ---------- */
-  function uploadFile(input, file) {
+  function uploadFile(input, file, options) {
+    options = options || {};
     var purpose = input.getAttribute("data-upload-purpose");
     var targetSel = input.getAttribute("data-target");
     var textarea = targetSel ? $(targetSel) : null;
     var formData = new FormData();
     formData.append("file", file);
     formData.append("purpose", purpose);
+    if (options.cropped) formData.append("cropped", "1");
     input.disabled = true;
     fetch("/api/upload", {
       method: "POST",
@@ -272,7 +274,25 @@
         var cropped = new File([blob], "crop.png", { type: "image/png" });
         var input = state.input;
         closeCropper();
-        uploadFile(input, cropped);
+        uploadFile(input, cropped, { cropped: true });
+      }, "image/png");
+    });
+
+    var rotateBtn = $("#crop-rotate");
+    if (rotateBtn) rotateBtn.addEventListener("click", function () {
+      var state = cropState;
+      if (!state || !cropImg.naturalWidth) return;
+      var canvas = document.createElement("canvas");
+      canvas.width = cropImg.naturalHeight;
+      canvas.height = cropImg.naturalWidth;
+      var ctx = canvas.getContext("2d");
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(cropImg, -cropImg.naturalWidth / 2, -cropImg.naturalHeight / 2);
+      canvas.toBlob(function (blob) {
+        if (!blob) return;
+        var rotated = new File([blob], "rotated.png", { type: "image/png" });
+        openCropper(state.input, rotated);
       }, "image/png");
     });
 

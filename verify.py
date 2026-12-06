@@ -975,6 +975,31 @@ def main():
     check("使用指南渲染出表格", b"<table>" in response.data)
     check("顶栏有指南入口", "使用指南".encode() in alice.get("/").data)
 
+    # ---------- 注册说明页 ----------
+    check("游客可访问 /register", guest.get("/register").status_code == 200)
+    check("注册页默认说明可显示", "加入".encode() in guest.get("/register").data)
+    check("已登录访问 /register → 404", alice.get("/register").status_code == 404)
+    owner.get("/admin/register")
+    response = owner.post(
+        "/admin/register",
+        {"intro": "## 自定义说明\n\n请先联系站主开通账号。"},
+        follow_redirects=True,
+    )
+    check("站主可保存注册页说明", "已保存".encode() in response.data)
+    check("游客看到自定义说明", "自定义说明".encode() in guest.get("/register").data)
+    guest.get("/register")
+    response = guest.post("/register", {"email": "nobody@example.com"}, follow_redirects=True)
+    check("未知邮箱提示联系站主", "没有找到该邮箱".encode() in response.data)
+    guest.get("/register")
+    response = guest.post("/register", {"email": "bob@example.com"}, follow_redirects=True)
+    check(
+        "未配置 SMTP 时注册页给出提示",
+        "暂未配置邮件服务".encode() in response.data,
+    )
+    guest.get("/register")
+    response = guest.post("/register", {"email": "bad"}, follow_redirects=True)
+    check("注册页邮箱格式校验", "邮箱格式不正确".encode() in response.data)
+
     # ---------- 管理员 2FA 重置 / 封禁 ----------
     with app.app_context():
         carol_id = User.find_by_username("carol").id

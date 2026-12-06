@@ -33,7 +33,7 @@
 <nav class="toc">
   <strong>本页目录</strong>
   <ol>
-    <li><a href="#pipeline">请求流水线与登录墙</a> · <a href="#factory">应用工厂与蓝图</a> · <a href="#encryption">字段级加密</a></li>
+    <li><a href="#pipeline">请求流水线与登录墙</a> · <a href="#register">注册说明页与邮件分支</a> · <a href="#factory">应用工厂与蓝图</a> · <a href="#encryption">字段级加密</a></li>
     <li><a href="#bidx">HMAC 盲索引</a> · <a href="#keycheck">启动密钥自检</a> · <a href="#rotation">密钥轮换</a></li>
     <li><a href="#permissions">权限模型</a> · <a href="#names">名称体系</a> · <a href="#limits">发帖限额</a></li>
     <li><a href="#render">内容渲染与 XSS</a> · <a href="#sandbox">代码卡片沙箱</a></li>
@@ -48,7 +48,7 @@
                    ├─ 已封禁：清会话并退出，回登录页
                    ├─ 需改密：只放行改密页
                    └─ 管理岗未绑 TOTP：只放行绑定页</code></pre>
-<p>登录墙写在 <code>app/__init__.py::_register_hooks</code>，是“默认拒绝”的白名单：<code>OPEN_ENDPOINTS</code> 只含 <code>auth.login</code>、<code>auth.login_2fa</code>、<code>auth.activate</code>、<code>auth.forgot</code>、<code>auth.reset</code> 与 <code>static</code>；其余端点一律要求 <code>current_user.is_authenticated</code> 且账号 <code>is_active</code>。</p>
+<p>登录墙写在 <code>app/__init__.py::_register_hooks</code>，是“默认拒绝”的白名单：<code>OPEN_ENDPOINTS</code> 只含 <code>auth.login</code>、<code>auth.login_2fa</code>、<code>auth.activate</code>、<code>auth.forgot</code>、<code>auth.reset</code>、<code>auth.register</code> 与 <code>static</code>；其余端点一律要求 <code>current_user.is_authenticated</code> 且账号 <code>is_active</code>。</p>
 <ul>
 <li>每个受保护请求都重查 <code>is_active</code>，封禁后既有会话在下一次请求即被 <code>logout_user()</code> + <code>session.clear()</code> 踢出；</li>
 <li>强制改密与强制绑定 2FA 通过 <code>ALWAYS_ALLOWED</code>（<code>auth.logout</code>、<code>static</code>）+ 目标端点本身放行，其余全部重定向到对应页面；</li>
@@ -57,14 +57,23 @@
 <li>全局上限 <code>MAX_CONTENT_LENGTH=22&nbsp;MB</code>，会话永久有效期 7 天，<code>session_protection="strong"</code>。</li>
 </ul>
 
+<h2 id="register">注册说明页与邮件分支</h2>
+<p><code>/register</code> 是登录墙之外唯一的“说明型”公开页：端点 <code>auth.register</code> 列入 <code>OPEN_ENDPOINTS</code>，未登录可访问；已登录用户进入视图后会被直接 <code>abort(404)</code>，避免站内出现二次注册入口。模板 <code>register.html</code> 把说明正文交给 <code>|markdown</code> 渲染，下方是一个只发信、不建账号的邮箱框。</p>
+<ul>
+<li><strong>说明正文存 meta</strong>：站主在「后台 → 注册页说明」（<code>/admin/register</code>）编辑 Markdown，写入 <code>meta(key="register_intro")</code>，最长 8000 字；没有记录或内容为空时回落到 <code>auth.DEFAULT_REGISTER_INTRO</code>，默认文案只需在代码里维护一份。</li>
+<li><strong>三种邮件分支</strong>：提交邮箱后先校验格式并查账号，然后按状态分流——账号未激活（或还没有密码哈希）签发 48 小时有效的激活令牌并发送激活邮件；账号已激活签发 30 分钟有效的重置令牌并发送重置密码邮件；站点未配置 SMTP 时直接提示线下联系站主，既不签发令牌也不动 <code>email_tokens</code>。邮箱不存在与格式错误分别给出不同提示。</li>
+<li><strong>令牌与限速</strong>：两种令牌都复用 <code>email_tokens</code>（只存 SHA-256、一次性、签发时作废同类旧令牌），链接分别指向 <code>/activate/&lt;token&gt;</code> 与 <code>/reset/&lt;token&gt;</code>；邮箱提交按 <code>register:&lt;client_ip&gt;</code> 做 5 次 / 3600 秒的单进程内存滑动窗口限速，超限提示稍后再试。</li>
+</ul>
+<div class="note"><strong>为什么这里敢直接提示“没有找到该邮箱”</strong>该页只服务“站主已经开好账号、等人来激活或重置”的场景，明确告诉访客下一步比隐藏账号存在性更有用；普通找回密码仍走 <code>/forgot</code> 的模糊提示，两者边界不要混用。</div>
+
 <h2 id="factory">应用工厂与蓝图分层</h2>
 <p><code>create_app()</code> 的固定顺序：加载 <code>Config</code> → 建目录（<code>UPLOAD_DIR</code>、<code>DB_PATH</code>）→ 日志 → <code>db.init_app</code> → SQLite PRAGMA 事件 → <code>login_manager</code> / <code>csrf</code> → <code>ProxyFix</code> → 注册蓝图 → 钩子 → 模板过滤器 → 错误页 → <code>_startup_checks()</code>。扩展单例集中在 <code>app/extensions.py</code>，避免循环导入。</p>
 <table>
 <thead><tr><th>蓝图 / 文件</th><th>职责</th><th>URL 前缀</th></tr></thead>
 <tbody>
-<tr><td><code>auth.py</code></td><td>登录退出、2FA、激活与找回、改密、改名、个人设置（头像/头衔/背景）</td><td>无</td></tr>
+<tr><td><code>auth.py</code></td><td>登录退出、2FA、激活与找回、改密、改名、个人设置（头像/头衔/背景）、注册说明页</td><td>无</td></tr>
 <tr><td><code>forum.py</code></td><td>版块、主题、楼层、编辑、软删除、收藏、草稿、通知、搜索、<code>/about</code> 指南、个人主页、沙箱、举报</td><td>无</td></tr>
-<tr><td><code>admin.py</code></td><td>后台：举报处理、版块、置顶加精、头像重置、卡片下架、发帖限额、账号管理</td><td><code>/admin</code></td></tr>
+<tr><td><code>admin.py</code></td><td>后台：举报处理、版块、置顶加精、头像重置、卡片下架、发帖限额、账号管理、注册页说明编辑</td><td><code>/admin</code></td></tr>
 <tr><td><code>api.py</code></td><td>JSON：点赞、上传、草稿、代码卡片、通知未读/已读</td><td><code>/api</code></td></tr>
 <tr><td><code>attachment.py</code></td><td>附件鉴权解密输出（inline/download、<code>nosniff</code>）</td><td>无</td></tr>
 </tbody></table>

@@ -100,11 +100,20 @@ def upload():
         if kind == "avatar":
             image = Image.open(io.BytesIO(data)).convert("RGB")
             width, height = image.size
-            side = min(width, height)
-            image = image.crop(
-                ((width - side) // 2, (height - side) // 2,
-                 (width + side) // 2, (height + side) // 2)
-            ).resize((256, 256))
+            if request.form.get("cropped") == "1":
+                # 用户已在前端裁剪过：只等比缩放到 256 以内并补成方形，不再二次裁切
+                scale = min(256.0 / width, 256.0 / height, 1.0)
+                new_size = (max(1, int(round(width * scale))), max(1, int(round(height * scale))))
+                image = image.resize(new_size)
+                square = Image.new("RGB", (256, 256), (255, 255, 255))
+                square.paste(image, ((256 - new_size[0]) // 2, (256 - new_size[1]) // 2))
+                image = square
+            else:
+                side = min(width, height)
+                image = image.crop(
+                    ((width - side) // 2, (height - side) // 2,
+                     (width + side) // 2, (height + side) // 2)
+                ).resize((256, 256))
             buf = io.BytesIO()
             image.save(buf, "JPEG", quality=88)
             data = buf.getvalue()

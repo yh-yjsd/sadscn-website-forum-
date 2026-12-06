@@ -9,6 +9,7 @@
     <a class="btn btn-ghost btn-tiny" href="{{ url_for('admin.limits') }}">发帖限额</a>
     {% if current_user.is_owner %}
       <a class="btn btn-ghost btn-tiny" href="{{ url_for('admin.users') }}">账号管理</a>
+      <a class="btn btn-ghost btn-tiny" href="{{ url_for('admin.register_page') }}">注册页说明</a>
     {% endif %}
   </div>
 </div>
