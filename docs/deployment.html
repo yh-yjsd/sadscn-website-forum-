@@ -3,253 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>部署与运维 · 豆浆论坛技术文档</title>
-<meta name="description" content="豆浆论坛部署与运维：生产拓扑、systemd 与 Nginx/TLS 配置、初始化、备份恢复、密钥轮换、2FA 应急、升级回滚与排错。">
+<title>页面已迁移 · 豆浆论坛文档</title>
+<meta name="description" content="部署文档已迁移到开发者文档区，正在自动跳转。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./assets/site.css">
+<meta http-equiv="refresh" content="0; url=./dev/deployment.html">
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="./index.html">豆浆论坛<span>技术文档</span></a>
+    <a class="brand" href="./index.html">豆浆论坛<span>文档</span></a>
     <nav class="nav">
-      <a href="./index.html">概览</a>
-      <a href="./architecture.html">架构</a>
-      <a href="./getting-started.html">上手</a>
-      <a href="./deployment.html">部署</a>
-      <a href="./reference.html">参考</a>
-      <a href="./security.html">安全</a>
-      <a href="./guide.html">指南</a>
-      <a href="./faq.html">FAQ</a>
+      <a href="./index.html">文档首页</a>
+      <a href="./user/index.html">用户文档</a>
+      <a href="./dev/index.html">开发者文档</a>
       <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色">🌓</button>
     </nav>
   </div>
 </header>
 
 <main class="wrap">
-  <article>
-    <h1>部署与运维</h1>
-    <p class="subtitle">单机 1 核 1G 起步：Nginx 终止 TLS，Waitress 只监听回环，SQLite（WAL）+ uploads 落在同一数据目录。以下命令与配置可直接照抄，域名和路径按需替换。</p>
-
-    <nav class="toc">
-      <strong>本页目录</strong>
-      <ol>
-        <li><a href="#topology">生产拓扑</a></li>
-        <li><a href="#prepare">系统与目录准备</a></li>
-        <li><a href="#env">环境变量与 .env 权限</a></li>
-        <li><a href="#systemd">systemd 服务</a></li>
-        <li><a href="#nginx">Nginx 与 TLS</a></li>
-        <li><a href="#init">初始化与首次登录</a></li>
-        <li><a href="#backup">备份与恢复</a></li>
-        <li><a href="#rotate">密钥轮换</a></li>
-        <li><a href="#reset2fa">2FA 应急重置</a></li>
-        <li><a href="#upgrade">升级、回滚与健康检查</a></li>
-        <li><a href="#troubleshoot">排错、容量与性能</a></li>
-      </ol>
-    </nav>
-
-    <h2 id="topology">生产拓扑</h2>
-    <p>应用只监听 127.0.0.1，公网只开放 Nginx 的 80/443；数据库与上传目录都不放进 Web 根目录。</p>
-    <pre><code>浏览器
-  │  HTTPS 443（TLS 由 Nginx 终止）
-  ▼
-Nginx ── 全部请求反代（含 /static/ 与 /attachment/）──► Waitress 127.0.0.1:8000
-  │    client_max_body_size 21m                      │  单进程 · 4 线程
-  │    X-Forwarded-For / X-Forwarded-Proto           ├─► /opt/forum/forum.db（SQLite · WAL）
-  │                                                  └─► /opt/forum/uploads/（AES-GCM 密文）
-  └─ Let's Encrypt 证书（certbot 签发或手动放置）</code></pre>
-    <div class="note"><strong>为什么反向代理</strong>文件加密与登录态都在应用层，附件必须走 <code>/attachment/&lt;id&gt;</code> 鉴权解密；<code>uploads/</code> 只对 <code>forum</code> 用户可读，Nginx 不直接映射。</div>
-
-    <h2 id="prepare">系统与目录准备</h2>
-    <p>Debian / Ubuntu 示例。专用用户 <code>forum</code> 无登录 shell，只拥有 <code>/opt/forum</code>；备份目录单独创建。</p>
-    <pre><code>sudo apt install -y nginx sqlite3 python3-venv git
-sudo useradd --system --home /opt/forum --shell /usr/sbin/nologin forum
-sudo mkdir -p /opt/forum /var/backups/forum
-sudo chown forum:forum /opt/forum /var/backups/forum
-sudo -u forum git clone https://github.com/yh-yjsd/sadscn-website-forum- /opt/forum
-sudo -u forum python3 -m venv /opt/forum/venv
-sudo -u forum /opt/forum/venv/bin/pip install -r /opt/forum/requirements.txt</code></pre>
-
-    <h2 id="env">环境变量与 .env 权限</h2>
-    <p>配置全部来自环境变量：systemd 用 <code>EnvironmentFile</code> 读取 <code>.env</code>；同时 <code>app/config.py</code> 启动时也会自行读取项目根的 <code>.env</code>，所以该文件必须对运行用户 <code>forum</code> 可读——权限 600、属主 forum。</p>
-    <pre><code>sudo cp /opt/forum/.env.example /opt/forum/.env
-python3 -c "import secrets;print(secrets.token_hex(32))"   # 执行 3 次，各生成一把密钥
-sudo nano /opt/forum/.env
-#   SECRET_KEY=…  DATA_ENC_KEY=…  BIDX_KEY=…  OWNER_INIT_PASSWORD=…
-#   SITE_URL=https://forum.example.com   TRUST_PROXY=1
-sudo chown forum:forum /opt/forum/.env
-sudo chmod 600 /opt/forum/.env</code></pre>
-    <div class="danger"><strong>密钥丢失 = 数据永久不可读</strong><code>DATA_ENC_KEY</code> 必须离线备份（密码管理器或加密介质），并与数据库备份物理分离；只拿到 <code>forum.db</code> 与 <code>uploads/</code> 而没有密钥，任何内容都解不开。<code>.env</code> 不要提交进 Git。</div>
-    <div class="warn"><strong>别把项目里的 .env 交给 root 独占</strong>项目根下 <code>root:root 600</code> 的 <code>.env</code> 会让服务用户读取失败并拒绝启动（README 里"权限 600，root 持有"的写法与实现不符）。确需 root 独占，请把文件移到 <code>/etc/forum/.env</code>、让 <code>EnvironmentFile</code> 指向它，并保证项目根没有 <code>.env</code>。</div>
-
-    <h2 id="systemd">systemd 服务</h2>
-    <p>完整 unit 示例，按路径直接照抄；<code>Restart=always</code> 让崩溃自动拉起，<code>EnvironmentFile</code> 注入全部配置。</p>
-    <pre><code># /etc/systemd/system/forum.service
-[Unit]
-Description=Doujiang Forum (Waitress)
-After=network.target
-
-[Service]
-Type=simple
-User=forum
-Group=forum
-WorkingDirectory=/opt/forum
-EnvironmentFile=/opt/forum/.env
-Environment=THREADS=4
-ExecStart=/opt/forum/venv/bin/python /opt/forum/run.py
-Restart=always
-RestartSec=3
-NoNewPrivileges=true
-PrivateTmp=true
-UMask=0027
-
-[Install]
-WantedBy=multi-user.target</code></pre>
-    <pre><code>sudo systemctl daemon-reload
-sudo systemctl enable --now forum
-systemctl status forum --no-pager</code></pre>
-
-    <h2 id="nginx">Nginx 与 TLS</h2>
-    <p>先签发证书，再把 443 的 server 块配成下面这样；关键是 <code>client_max_body_size 21m</code>（应用侧 <code>MAX_CONTENT_LENGTH=22MB</code>）与两枚代理头。80 端口需保持可达，供 ACME 校验使用，跳转块可自行另加。</p>
-    <pre><code>sudo certbot certonly --nginx -d forum.example.com   # 只签发证书，不改 server 块
-
-# /etc/nginx/sites-available/forum.conf
-server {
-    listen 443 ssl http2;
-    server_name forum.example.com;
-
-    ssl_certificate     /etc/letsencrypt/live/forum.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/forum.example.com/privkey.pem;
-
-    client_max_body_size 21m;
-
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 60s;
-    }
-}</code></pre>
-    <pre><code>sudo ln -s /etc/nginx/sites-available/forum.conf /etc/nginx/sites-enabled/forum.conf
-sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>
-    <div class="warn"><strong>代理链路三处必须一致</strong>应用 <code>.env</code> 设 <code>SITE_URL=https://forum.example.com</code> 与 <code>TRUST_PROXY=1</code>；Nginx 必须传 <code>X-Forwarded-For</code> 与 <code>X-Forwarded-Proto</code>。ProxyFix 只信任一层代理（x_for=1），前面不要再套 CDN。</div>
-
-    <h2 id="init">初始化与首次登录</h2>
-    <p>初始化可重复执行：已有站主时跳过、不覆盖密码，同时补齐 3 个默认版块。</p>
-    <pre><code>cd /opt/forum
-sudo -u forum env OWNER_INIT_PASSWORD='替换为至少8位的强密码' /opt/forum/venv/bin/python init_db.py
-sudo systemctl restart forum
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/login   # 期望 200</code></pre>
-    <p>打开 <code>https://forum.example.com</code>，用 <code>owner</code> + <code>OWNER_INIT_PASSWORD</code> 登录，按顺序走完强制流程：</p>
-    <ol>
-      <li>修改密码（8~128 位）；</li>
-      <li>绑定 TOTP：扫码或手输密钥，再填 6 位动态码；</li>
-      <li>抄下 10 个一次性恢复码（只显示一次），进入论坛；</li>
-      <li>在「后台 → 账号管理 → 开新账号」建号；未配 SMTP 时页面显示一次性临时密码，首登强制改密。</li>
-    </ol>
-
-    <h2 id="backup">备份与恢复</h2>
-    <p><code>sqlite3 .backup</code> 生成一致性快照（自动处理 WAL），uploads 单独打包；放进 root cron 每日执行。</p>
-    <pre><code>#!/bin/sh
-set -eu
-TS=$(date +%F-%H%M)
-sqlite3 /opt/forum/forum.db ".backup '/var/backups/forum/forum-$TS.db'"
-tar -C /opt/forum -czf /var/backups/forum/uploads-$TS.tgz uploads
-find /var/backups/forum -type f -mtime +30 -delete
-chown forum:forum /var/backups/forum/*</code></pre>
-    <div class="danger"><strong>密钥不进备份目录</strong>数据库备份与 <code>DATA_ENC_KEY</code> 必须分开存放；"库 + 密钥"同时泄露等于全量内容泄露。恢复后密钥必须是备份库 <code>meta.enc_check</code> 对应的那一把，否则服务拒绝启动。</div>
-    <p>每季度做恢复演练：先校验备份，再停服替换、启动并抽查登录与附件。</p>
-    <pre><code>sudo systemctl stop forum
-sqlite3 /var/backups/forum/forum-2026-01-01-0300.db "PRAGMA integrity_check;"
-sudo -u forum rm -f /opt/forum/forum.db-wal /opt/forum/forum.db-shm
-sudo -u forum cp /var/backups/forum/forum-2026-01-01-0300.db /opt/forum/forum.db
-sudo -u forum tar -C /opt/forum -xzf /var/backups/forum/uploads-2026-01-01-0300.tgz
-sudo systemctl start forum</code></pre>
-    <p>迁移到新机器是同一套动作：装环境 → 复制同一份 <code>.env</code>（同一对密钥）→ 恢复 db 与 uploads → 启动自检 → 健康检查。</p>
-
-    <h2 id="rotate">密钥轮换</h2>
-    <p>先备份数据库与 uploads，再生成并离线抄存新密钥。<code>rotate_keys.py</code> 不读 <code>.env</code>、只认环境变量，因此必须显式传 <code>OLD_*</code>/<code>NEW_*</code> 与数据路径。</p>
-    <pre><code>cd /opt/forum
-sudo systemctl stop forum
-sqlite3 forum.db ".backup '/var/backups/forum/pre-rotate.db'"
-tar -C /opt/forum -czf /var/backups/forum/pre-rotate-uploads.tgz uploads
-
-set -a; . /opt/forum/.env; set +a
-NEW_DATA_ENC_KEY=新值 NEW_BIDX_KEY=新值   # 各用 secrets.token_hex(32) 生成并离线保存
-sudo -u forum env OLD_DATA_ENC_KEY="$DATA_ENC_KEY" NEW_DATA_ENC_KEY="$NEW_DATA_ENC_KEY" \
-  OLD_BIDX_KEY="$BIDX_KEY" NEW_BIDX_KEY="$NEW_BIDX_KEY" \
-  FORUM_DB=/opt/forum/forum.db FORUM_UPLOADS=/opt/forum/uploads \
-  /opt/forum/venv/bin/python /opt/forum/rotate_keys.py</code></pre>
-    <p>成功后把 <code>.env</code> 的 <code>DATA_ENC_KEY</code>/<code>BIDX_KEY</code> 改为新值，重启并抽查登录、@提及、附件、2FA、搜索；确认无误再销毁旧密钥。</p>
-    <div class="danger"><strong>不要中途打断</strong>数据库在单事务内重加密，失败自动回滚；但库提交成功到 uploads 原子替换完成之间若进程被杀，会出现"库已用新密钥、文件仍是旧密钥"。失败先恢复备份再重试，不要直接重启服务；用旧密钥重启会因指纹不匹配拒绝启动，这是预期保护。</div>
-
-    <h2 id="reset2fa">2FA 应急重置</h2>
-    <p>站主手机丢失且恢复码用完时，在服务器本机执行；这需要操作系统控制权，不是网页功能。</p>
-    <pre><code>cd /opt/forum
-sudo -u forum /opt/forum/venv/bin/python reset_2fa.py owner
-sudo -u forum tail -n 3 /opt/forum/audit.log</code></pre>
-    <div class="danger"><strong>重置即清空</strong>该账号的 TOTP 密钥与全部恢复码，下次登录强制重新绑定；操作写入 <code>audit.log</code>（user_id、role、operator=local-cli）。重置非管理岗账号需显式加 <code>--force</code>。</div>
-
-    <h2 id="upgrade">升级、回滚与健康检查</h2>
-    <h3>升级</h3>
-    <pre><code>cd /opt/forum
-sudo systemctl stop forum
-sqlite3 forum.db ".backup '/var/backups/forum/pre-upgrade.db'"
-sudo -u forum git pull --ff-only
-sudo -u forum /opt/forum/venv/bin/pip install -r requirements.txt
-sudo systemctl start forum</code></pre>
-    <p>迁移在启动时自动完成：<code>create_all()</code> 建缺失表，<code>_ensure_schema()</code> 只加列 / 加索引，不重建表、不动数据。</p>
-    <h3>回滚</h3>
-    <pre><code>cd /opt/forum
-sudo systemctl stop forum
-sudo -u forum git checkout v1.2.0      # 换成升级前的 tag 或 commit
-sudo -u forum /opt/forum/venv/bin/pip install -r requirements.txt
-sudo -u forum cp /var/backups/forum/pre-upgrade.db /opt/forum/forum.db
-sudo systemctl start forum</code></pre>
-    <h3>健康检查</h3>
-    <pre><code>systemctl is-active forum
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/login   # 期望 200
-sqlite3 /opt/forum/forum.db "PRAGMA integrity_check;"                  # 期望 ok
-journalctl -u forum --since '10 min ago' --no-pager</code></pre>
-
-    <h2 id="troubleshoot">排错、容量与性能</h2>
-    <table>
-      <thead><tr><th>现象</th><th>原因</th><th>处理</th></tr></thead>
-      <tbody>
-        <tr><td>启动即退出：DATA_ENC_KEY 与数据库不匹配</td><td>换过密钥、恢复错备份，或轮换后未更新 .env</td><td>用与库匹配的密钥启动；轮换后把 .env 改为新值，见「密钥轮换」</td></tr>
-        <tr><td>启动即退出：缺少环境变量</td><td>EnvironmentFile 路径错，或 .env 缺三把密钥</td><td><code>journalctl -u forum</code> 看具体变量名；确认文件存在且权限 600</td></tr>
-        <tr><td>502 Bad Gateway</td><td>Waitress 未启动 / 崩溃 / 端口不是 8000</td><td><code>systemctl status forum</code>；<code>curl 127.0.0.1:8000/login</code></td></tr>
-        <tr><td>上传报 413</td><td>超过 Nginx 21m、应用 22MB，或用途上限（图片 5MB）</td><td>调整 <code>client_max_body_size</code>；按用途限制重传</td></tr>
-        <tr><td>登录后一直跳回登录页</td><td>SITE_URL 是 http 而实际 https（Secure Cookie 被丢），或代理头缺失</td><td>SITE_URL 改 https、TRUST_PROXY=1、Nginx 传 X-Forwarded-Proto</td></tr>
-        <tr><td>静态资源 404</td><td>把 /static/ 单独 alias 到了错误目录</td><td>/static/ 也交给 Flask 反代，不要手工映射 uploads/</td></tr>
-        <tr><td>上传目录 Permission denied</td><td>uploads/ 属主不是 forum</td><td><code>sudo chown -R forum:forum /opt/forum</code></td></tr>
-        <tr><td>429 操作过于频繁</td><td>内存限速触发（登录、动态码、举报、卡片）</td><td>等锁定窗口结束；多进程部署改用 Nginx limit_req</td></tr>
-      </tbody>
-    </table>
-    <h3>容量与性能</h3>
-    <p>1 核 1G 够用：Waitress 单进程 4 线程、SQLite WAL 单写者；内存限速是单进程状态，禁止开多 worker。2G 以上可把 <code>THREADS</code> 调到 8。需要更强限速时交给 Nginx：</p>
-    <pre><code># /etc/nginx/conf.d/forum-limits.conf
-limit_req_zone $binary_remote_addr zone=forum_login:10m rate=10r/m;
-
-# server 块内
-location = /login {
-    limit_req zone=forum_login burst=5 nodelay;
-    proxy_pass http://127.0.0.1:8000;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}</code></pre>
-  </article>
+  <section class="hero">
+    <h1>页面已迁移</h1>
+    <p class="lead">「部署与运维」已经移到开发者文档区，正在自动跳转。若浏览器没有反应，请点下面的按钮。</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="./dev/deployment.html">前往开发者文档 · 部署与运维</a>
+      <a class="btn" href="./dev/index.html">开发者文档首页</a>
+      <a class="btn" href="./index.html">文档首页</a>
+    </div>
+  </section>
 </main>
 
 <footer class="footer">
-  <span>豆浆论坛技术文档 · MIT License</span>
-  <span>
-    <a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a> ·
-    <a href="./使用指南.md">Markdown 版用户手册</a>
-  </span>
+  <span>豆浆论坛文档 · MIT License</span>
+  <span><a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a></span>
 </footer>
 <script src="./assets/site.js"></script>
 </body>

@@ -20,6 +20,19 @@
 </span>
 {%- endmacro %}
 
+{% macro color_picker(target_id) -%}
+<div class="color-picker" data-color-picker data-target="#{{ target_id }}">
+  <div class="color-picker-toolbar">
+    <button class="btn btn-ghost btn-tiny color-picker-trigger" type="button" data-color-picker-trigger>🖼 从图片取色</button>
+    <input class="color-picker-file" type="file"
+           accept="image/png,image/jpeg,image/webp,image/gif" aria-label="选择本地图片取色" hidden>
+    <button class="btn btn-ghost btn-tiny" type="button" data-monet-palette>莫奈取色</button>
+    <span class="hint color-picker-status" data-color-picker-status>图片只在浏览器本地读取，不会上传</span>
+  </div>
+  <div class="color-palette" data-color-palette hidden></div>
+</div>
+{%- endmacro %}
+
 {% macro pagination(pager, base) -%}
 {% if pager.pages > 1 %}
 <nav class="pager">

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用户文档 · 豆浆论坛文档</title>
+<meta name="description" content="豆浆论坛用户文档：面向普通会员的登录激活、界面导览、浏览搜索、发帖回帖、图片、通知、个人设置、发帖限额与举报说明。">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../index.html">豆浆论坛<span>用户文档</span></a>
+    <nav class="nav">
+      <a href="../index.html">文档首页</a>
+      <a href="./index.html">用户文档</a>
+      <a href="./guide.html">使用指南</a>
+      <a href="./faq.html">常见问题</a>
+      <a href="../dev/index.html">开发者文档</a>
+      <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色">🌓</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>用户文档</h1>
+    <p class="lead">
+      写给刚拿到账号的会员：怎么登录、怎么逛、怎么发帖、图片怎么裁、谁能看到你的帖子、额度用完了怎么办。
+      这里只讲操作与体验，部署和实现细节在 <a href="../dev/index.html">开发者文档</a>。
+    </p>
+    <div class="badges">
+      <span class="badge">登录 / 激活 / 2FA</span>
+      <span class="badge">浏览与搜索</span>
+      <span class="badge">发帖与 Markdown</span>
+      <span class="badge accent">可见性与协议</span>
+      <span class="badge">图片与代码卡片</span>
+    </div>
+    <div class="actions">
+      <a class="btn btn-primary" href="./guide.html">看完整使用指南</a>
+      <a class="btn" href="./faq.html">常见问题</a>
+      <a class="btn" href="../dev/index.html">我是开发者</a>
+    </div>
+  </section>
+
+  <h2>两份文档</h2>
+  <div class="grid">
+    <a class="card" href="./guide.html">
+      <div class="kicker">User guide</div>
+      <h3>使用指南</h3>
+      <p>第一次登录、改密与 2FA、界面导览、版块与帖子可见性、发帖与回帖、Markdown、图片裁剪与对齐、代码卡片、@提及、收藏草稿、个人设置、改名、发帖限额、举报与隐私建议。</p>
+    </a>
+    <a class="card" href="./faq.html">
+      <div class="kicker">FAQ</div>
+      <h3>常见问题</h3>
+      <p>没有注册按钮、收不到激活邮件、忘记密码、动态码错误、看不到版块或帖子、上传失败、图片不居中、代码卡片空白、额度已用完等常见现象与处理办法。</p>
+    </a>
+  </div>
+
+  <h2>第一次来？照着做</h2>
+  <ol>
+    <li><strong>拿到账号</strong>：账号由站主 / 管理员开通，不开放自助注册。开号前可以先看登录页的「注册说明」（<code>/register</code>），它不登录也能打开；页面上的邮箱框只用来重发激活邮件或重置密码，不会创建账号。</li>
+    <li><strong>激活并登录</strong>：配了邮件服务就点激活邮件里的链接自己设密码；没配就由站主线下给临时密码，登录后立刻改密。</li>
+    <li><strong>完成首次登录必做</strong>：改密码 → 绑定两步验证（2FA）→ 抄下 10 个一次性恢复码。</li>
+    <li><strong>开始逛</strong>：首页看版块与最新主题；顶栏有搜索、收藏、草稿、指南；被 @ 或举报有结果时铃铛会出现未读角标。</li>
+  </ol>
+
+  <h2>按主题查找</h2>
+  <div class="grid">
+    <a class="card" href="./guide.html#first">
+      <div class="kicker">账号</div>
+      <h3>登录、激活与 2FA</h3>
+      <p>注册说明页、首次登录必做、日常登录、忘记密码、恢复码。</p>
+    </a>
+    <a class="card" href="./guide.html#ui">
+      <div class="kicker">界面</div>
+      <h3>界面导览与浏览搜索</h3>
+      <p>顶栏入口、主题排序、分页、搜索范围，以及版块最低角色与帖子可见性。</p>
+    </a>
+    <a class="card" href="./guide.html#posts">
+      <div class="kicker">发布</div>
+      <h3>发帖、回帖与 Markdown</h3>
+      <p>发主题、楼层规则、编辑删除、帖子可见性、帖子协议与站点版权。</p>
+    </a>
+    <a class="card" href="./guide.html#upload">
+      <div class="kicker">媒体</div>
+      <h3>图片与代码卡片</h3>
+      <p>上传与裁剪、旋转 90°、图片对齐、头像处理、防盗链、代码卡片用法。</p>
+    </a>
+    <a class="card" href="./guide.html#profile">
+      <div class="kicker">设置</div>
+      <h3>个人形象与改名</h3>
+      <p>头像、头衔、背景、主题皮肤、两步验证管理、改名规则与额度。</p>
+    </a>
+    <a class="card" href="./guide.html#limits">
+      <div class="kicker">规则</div>
+      <h3>发帖限额与举报</h3>
+      <p>限额怎么算、删帖为什么不能重置额度、举报入口与处理结果通知。</p>
+    </a>
+  </div>
+
+  <div class="note">
+    <strong>站内也能看</strong>
+    登录后从顶栏「指南」进入的就是同一份文档；未登录访问会跳到公开文档站。本站点与公开文档站内容同源，更新以仓库 <code>docs/使用指南.md</code> 为准。
+  </div>
+
+  <div class="note">
+    <strong>找技术内容？</strong>
+    部署、架构、加密、数据模型、路由与安全模型在 <a href="../dev/index.html">开发者文档</a>。
+  </div>
+</main>
+
+<footer class="footer">
+  <span>豆浆论坛用户文档 · MIT License</span>
+  <span>
+    <a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a> ·
+    <a href="../使用指南.md">Markdown 版用户手册</a> ·
+    <a href="../index.html">文档首页</a>
+  </span>
+</footer>
+<script src="../assets/site.js"></script>
+</body>
+</html>

@@ -3,329 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>用户使用指南 · 豆浆论坛技术文档</title>
-<meta name="description" content="豆浆论坛用户使用指南：首次登录、改密与 2FA、界面导览、浏览搜索、发帖与 Markdown、楼层规则、图片上传、@提及、改名额度、发帖限额、举报与隐私。">
+<title>页面已迁移 · 豆浆论坛文档</title>
+<meta name="description" content="用户指南已迁移到用户文档区，正在自动跳转。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./assets/site.css">
+<meta http-equiv="refresh" content="0; url=./user/guide.html">
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="./index.html">豆浆论坛<span>技术文档</span></a>
+    <a class="brand" href="./index.html">豆浆论坛<span>文档</span></a>
     <nav class="nav">
-      <a href="./index.html">概览</a>
-      <a href="./architecture.html">架构</a>
-      <a href="./getting-started.html">上手</a>
-      <a href="./deployment.html">部署</a>
-      <a href="./reference.html">参考</a>
-      <a href="./security.html">安全</a>
-      <a href="./guide.html">指南</a>
-      <a href="./faq.html">FAQ</a>
+      <a href="./index.html">文档首页</a>
+      <a href="./user/index.html">用户文档</a>
+      <a href="./dev/index.html">开发者文档</a>
       <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色">🌓</button>
     </nav>
   </div>
 </header>
 
 <main class="wrap">
-<article>
-  <h1>用户使用指南</h1>
-  <p class="subtitle">面向普通会员的完整手册 · 与站内「指南」页同源 · 也可直接看 <a href="./使用指南.md">Markdown 原版</a>。</p>
-  <p>本页写给刚拿到账号的会员：从第一次登录、改密码、绑定两步验证，到发帖、回帖、@提及、改名和举报。部署、开发与内部实现请看 <a href="./index.html">文档首页</a> 的其他章节；本页内容整理自仓库的 <a href="./使用指南.md">docs/使用指南.md</a>，站内「指南」页面渲染的也是同一份文件。</p>
-  <nav class="toc">
-    <strong>本页目录</strong>
-    <ol>
-      <li><a href="#what">这是什么</a></li>
-      <li><a href="#first">第一次使用</a></li>
-      <li><a href="#ui">界面导览</a></li>
-      <li><a href="#browse">浏览与搜索</a></li>
-      <li><a href="#posts">发帖与回帖</a></li>
-      <li><a href="#upload">图片与附件</a></li>
-      <li><a href="#mention">@提及与通知</a></li>
-      <li><a href="#collect">收藏、草稿、点赞</a></li>
-      <li><a href="#profile">个人主页与形象</a></li>
-      <li><a href="#rename">修改用户名与昵称</a></li>
-      <li><a href="#limits">发帖限额</a></li>
-      <li><a href="#report">举报与处理</a></li>
-      <li><a href="#codecard">代码卡片</a></li>
-      <li><a href="#security">安全与隐私</a></li>
-      <li><a href="#faq">常见问题</a></li>
-      <li><a href="#feedback">反馈</a></li>
-    </ol>
-  </nav>
-  <h2 id="what">1. 这是什么</h2>
-  <p>豆浆论坛是一个<strong>小规模、私密、全站登录可见</strong>的论坛：</p>
-  <ul>
-    <li>不开放注册，账号由站主或管理员开通；</li>
-    <li>所有内容（标题、正文、昵称、邮箱、附件原名等）都以密文存进数据库；</li>
-    <li>支持版块、主题、楼层回复、@提及、站内通知、收藏、草稿、搜索、举报、代码卡片；</li>
-    <li>适合几十人规模的兴趣小组、内网社区、课程或项目讨论区。</li>
-  </ul>
-  <h3>1.1 账号类型</h3>
-  <table>
-    <thead><tr><th>账号</th><th>说明</th></tr></thead>
-    <tbody>
-      <tr><td>普通会员 / 贡献者 / 管理员 / 站主</td><td>按角色区分权限：贡献者及以上可设头衔与背景；管理员处理举报、版块与发帖限额；站主管理账号与密钥级操作。</td></tr>
-      <tr><td>测试账号</td><td>用户名里含 <code>test</code>（不区分大小写）会被自动识别为测试账号，<strong>只读</strong>：可以浏览主题、图片、通知与个人主页，但不能发帖、回帖、点赞、举报，也不能打开发帖 / 编辑表单；改密码与绑定 2FA 仍然可以。</td></tr>
-      <tr><td>站点官方号</td><td>展示名旁会有「官方」徽标，权限与<strong>贡献者</strong>相同（头衔、背景、代码卡片都能用），但<strong>发帖不受限额约束</strong>；密码由站主同步维护，<strong>2FA 独立绑定</strong>且强制绑定；站主和管理员都不能封禁、降级、重置它，也不能给它设限额。</td></tr>
-    </tbody>
-  </table>
-  <h2 id="first">2. 第一次使用</h2>
-  <h3>2.1 拿到账号</h3>
-  <p>站主在「后台 → 账号管理 → 开新账号」里给你建号，你会得到两种之一：</p>
-  <table>
-    <thead><tr><th>情况</th><th>你会收到</th><th>接下来做什么</th></tr></thead>
-    <tbody>
-      <tr><td>站点配了 SMTP</td><td>一封激活邮件</td><td>点邮件里的链接，自己设置密码</td></tr>
-      <tr><td>站点没配 SMTP</td><td>站主线下告诉你一个临时密码</td><td>用「用户名 + 临时密码」登录，立刻改密</td></tr>
-    </tbody>
-  </table>
-  <h3>2.2 注册说明页与邮箱框（怎么拿到账号）</h3>
-  <p>本站不开放自助注册，账号只能由站主在「后台 → 账号管理 → 开新账号」里开通。开号前后都可以先看<strong>注册说明页</strong>：地址是 <code>/register</code>，<strong>不需要登录就能打开</strong>（登录页表单下方有「注册说明」链接）。页面分两部分：</p>
-  <ul>
-    <li><strong>顶部说明</strong>：标题是「加入 站名」，正文是站主在「后台 → 注册页说明」里写的 Markdown，讲开号流程与注意事项；站主留空时显示内置的默认说明。</li>
-    <li><strong>尾部邮箱框</strong>：填站主给你开通账号时用的那个邮箱，提交后按邮箱状态处理（见下表）。它只用来触发邮件，<strong>不会创建账号</strong>。</li>
-  </ul>
-  <table>
-    <thead><tr><th>邮箱状态</th><th>页面提示 / 会发生什么</th></tr></thead>
-    <tbody>
-      <tr><td>格式不正确</td><td>提示「邮箱格式不正确」，检查后重填</td></tr>
-      <tr><td>没有对应账号</td><td>提示没有找到该邮箱对应的账号，请按页面说明联系站主开通</td></tr>
-      <tr><td>账号存在但还没激活</td><td>发送激活邮件，链接 <strong>48 小时内有效</strong>；点开自己设置密码</td></tr>
-      <tr><td>账号已激活</td><td>发送重置密码邮件，链接 <strong>30 分钟内有效</strong>；点开设置新密码</td></tr>
-      <tr><td>站点没配置 SMTP</td><td>提示直接联系站主，由站主线下给你临时密码，不会发信</td></tr>
-      <tr><td>同一 IP 每小时超过 5 次</td><td>提示操作过于频繁，等一会儿再试</td></tr>
-    </tbody>
-  </table>
-  <p>几点注意：邮箱必须与站主开号时登记的完全一致，否则会走到「没有对应账号」；邮件里的链接都是一次性的，重复提交会作废上一封邮件里的链接，以最新收到的为准；没收到先查垃圾箱，再联系站主核对邮箱。</p>
-  <div class="note"><strong>已登录访问 /register 会 404</strong>
-    这是故意的，避免站内重复引导注册。想看说明请从登录页的「注册说明」链接进入，或先退出登录。</div>
-  <h3>2.3 首次登录必做</h3>
-  <ol>
-    <li><strong>改密码</strong>：密码 8~128 位，建议用密码管理器生成；</li>
-    <li><strong>绑定两步验证（2FA）</strong>：用手机上的验证器 App（Google Authenticator、Microsoft Authenticator、1Password 等）扫描页面上的二维码，输入 6 位动态码；</li>
-    <li><strong>抄下恢复码</strong>：页面会一次性显示 10 个恢复码，请存到安全的地方。手机丢失时，每个恢复码只能用一次。</li>
-  </ol>
-  <div class="note"><strong>谁能用 2FA</strong>
-    管理员和站主<strong>强制</strong>绑定 2FA；普通会员可选，但强烈建议绑定：它是密码之外的第二道防线。</div>
-  <h3>2.4 日常登录</h3>
-  <ul>
-    <li>用户名或昵称都能登录（例如 <code>dave-2</code> 或 <code>豆浆小明</code>）；</li>
-    <li>管理岗登录会多一步：输入验证器上的 6 位动态码；</li>
-    <li>连续输错 5 次会锁定 10 分钟，这是防暴力破解的限速；</li>
-    <li>忘记密码：登录页「忘记密码」→ 邮箱收重置链接（需站点配置 SMTP）；没配 SMTP 就找站主重置。</li>
-  </ul>
-  <h2 id="ui">3. 界面导览</h2>
-  <table>
-    <thead><tr><th>位置</th><th>作用</th></tr></thead>
-    <tbody>
-      <tr><td>左上角站名</td><td>点回首页</td></tr>
-      <tr><td>顶栏：首页 / 搜索 / 收藏 / 草稿 / 指南</td><td>主要入口；管理员会多一个「后台」，有角标表示待处理举报数</td></tr>
-      <tr><td>🔔 通知</td><td>被 @、被举报处理结果都在这里</td></tr>
-      <tr><td>右上角头像 + 名字</td><td>进自己的个人主页；旁边「设置」「退出」</td></tr>
-      <tr><td>🌓</td><td>切换深色 / 浅色主题（记在本地浏览器）</td></tr>
-      <tr><td>页脚</td><td>站点名与「全站登录可见」提示</td></tr>
-    </tbody>
-  </table>
-  <p>手机浏览器可以直接用，布局会自适应为单列。</p>
-  <h2 id="browse">4. 浏览与搜索</h2>
-  <ul>
-    <li>首页显示版块列表、最新主题和全站统计（主题数 / 回复数 / 会员数）；</li>
-    <li>版块页按「置顶优先，然后按最后回复时间」排序，每页 20 个主题；</li>
-    <li>主题页每页 30 楼，翻页在底部；</li>
-    <li>搜索是<strong>应用内解密扫描</strong>：登录后输入关键词，系统在内存里解密后比对标题与正文，最多扫描最近 5000 条主题 / 回复，命中最多返回 100 个主题。因为内容加密，没有传统数据库全文索引，数据量大时会慢一些。</li>
-  </ul>
-  <div class="note"><strong>搜索为什么不是「全文检索」</strong>
-    字段级加密让数据库无法建索引、也无法 SQL 模糊查询，所以搜索只能解密扫描。结果不全或等得久属于设计取舍，不是故障。</div>
-  <h3 id="visibility">4.1 版块与帖子可见性</h3>
-  <p>版块和主题各自有「谁能看」的规则，判定顺序是<strong>先过版块门槛、再过主题可见性</strong>，两条都通过才能看到，取最严格的结果。</p>
-  <table>
-    <thead><tr><th>版块最低角色</th><th>谁可以访问</th></tr></thead>
-    <tbody>
-      <tr><td><code>member</code> 会员</td><td>所有会员及以上（默认值）</td></tr>
-      <tr><td><code>contributor</code> 贡献者</td><td>贡献者、管理员、站主</td></tr>
-      <tr><td><code>admin</code> 管理员</td><td>管理员、站主</td></tr>
-      <tr><td><code>owner</code> 站主</td><td>仅站主</td></tr>
-    </tbody>
-  </table>
-  <p>角色低于版块门槛时，该版块不会出现在首页、版块列表和发帖页的版块下拉里；直接输入地址（如 <code>/b/某版块</code>）或打开该版块的主题链接都会得到 <strong>404</strong>（不提示「无权访问」，避免暴露版块存在）。版块门槛由管理员在「后台 → 版块管理」里设置，可随时上调或下调；内置的「测试版块」门槛是 <code>admin</code>，只有管理员与站主能看到。注意<strong>管理岗也不能绕过版块门槛</strong>，例如管理员看不了 <code>owner</code> 门槛的版块。</p>
-  <table>
-    <thead><tr><th>帖子可见性</th><th>含义</th></tr></thead>
-    <tbody>
-      <tr><td>公开</td><td>所有能进入该版块的人都能看（默认值）</td></tr>
-      <tr><td>私密</td><td>仅作者本人和站主 / 管理员可见</td></tr>
-      <tr><td>指定可见</td><td>仅作者、管理岗和「给谁看」名单内的人可见</td></tr>
-      <tr><td>对部分人隐藏</td><td>除「不给谁看」名单外的人都能看；作者与管理岗始终可见</td></tr>
-    </tbody>
-  </table>
-  <ul>
-    <li>名单用逗号分隔，填<strong>用户名或昵称</strong>都可以，每个名单最多 <strong>20 人</strong>；名字找不到对应用户、或超过 20 人会直接报错，不会保存；</li>
-    <li><strong>回复继承主题的可见性</strong>，不能单独给某条回复设可见范围；看不到主题就同样看不到它的回复；</li>
-    <li>被隐藏的主题不会出现在首页「最新主题」、版块列表、搜索结果、收藏页和个人主页里，直接打开主题链接返回 <strong>404</strong>；</li>
-    <li>主题页标题下方会显示可见性徽标；只有作者和管理岗能看到「给谁看 / 不给谁看」的具体名单；</li>
-    <li>作者可以在编辑页随时改可见性，管理员也可以修改他人的主题（含名单）；</li>
-    <li>版块与主题两层限制是叠加的：即使你在某主题的「指定可见」名单里，只要你的角色低于该版块门槛，仍然看不到它。</li>
-  </ul>
-  <p>发帖与编辑页面的「可见性」下拉就是设置这里；帖子协议（CC0、CC BY 等）也在同一张表单里选择，见<a href="#posts">发帖与回帖</a>。</p>
-  <h2 id="posts">5. 发帖与回帖</h2>
-  <h3>5.1 发主题</h3>
-  <ol>
-    <li>首页或版块页点「发帖」；</li>
-    <li>选版块、填标题（1~120 字）、写正文（1~20000 字）；</li>
-    <li>正文支持 Markdown，编辑器下方可以插入图片；选图后会先弹出裁剪框，拖动框选保留区域，也可以点「旋转 90°」把图片顺时针转 90°（可连点，转完要重新框选），再按需点「确认裁剪」「使用原图」或「取消」；</li>
-    <li>「可见性」可选公开 / 私密 / 指定可见 / 对部分人隐藏（见 <a href="#visibility">4.1</a>）；「帖子协议」可选 CC0 1.0、CC BY 4.0、CC BY-SA 4.0、CC BY-NC-SA 4.0、CC BY-NC-ND 4.0 或保留所有权利，默认跟随站点声明（CC BY-NC-SA 4.0）。主题页标题下方会显示协议与可见性徽标，作者可在编辑页随时修改；</li>
-    <li>正文里可以用 <code>[[card:编号]]</code> 在任意位置内嵌代码卡片，每帖最多 7 个；</li>
-    <li>草稿每 30 秒自动保存到服务器（只有你自己能看到），在「草稿」里可以继续写或删除。</li>
-  </ol>
-  <h3>5.2 Markdown 支持</h3>
-  <table>
-    <thead><tr><th>语法</th><th>效果</th></tr></thead>
-    <tbody>
-      <tr><td><code>**加粗**</code> / <code>*斜体*</code></td><td><strong>加粗</strong> / <em>斜体</em></td></tr>
-      <tr><td><code># 标题</code></td><td>一到六级标题</td></tr>
-      <tr><td><code>- 列表</code> / <code>1. 列表</code></td><td>无序 / 有序列表</td></tr>
-      <tr><td><code>&gt; 引用</code></td><td>引用块</td></tr>
-      <tr><td><code>`行内代码`</code></td><td>行内代码</td></tr>
-      <tr><td>三个反引号（<code>```</code>）包起来的代码块</td><td>等宽代码块</td></tr>
-      <tr><td><code>[文字](https://…)</code></td><td>链接（只允许 http/https/mailto）</td></tr>
-      <tr><td><code>![说明](图片地址)</code></td><td>图片，默认行内显示</td></tr>
-      <tr><td><code>![说明](图片地址){align=left|center|right}</code></td><td>图片靠左 / 居中 / 靠右；不写 <code>{align=…}</code> 就保持默认行内</td></tr>
-      <tr><td><code>[[card:编号]]</code></td><td>在正文该位置内嵌代码卡片，每帖最多 7 个，超出保存会报错</td></tr>
-      <tr><td>表格用 <code>|</code> 分隔</td><td>表格</td></tr>
-    </tbody>
-  </table>
-  <p>图片的 <code>{align=…}</code> 不是标准 Markdown 语法，由站点在渲染前先识别，再交给 Markdown 解析；不写就保持默认行内。</p>
-  <p>出于安全考虑，正文里的原始 HTML 标签会被过滤掉，只保留白名单内的排版标签。</p>
-  <h3>5.3 楼层规则</h3>
-  <ul>
-    <li>主题正文就是 <strong>1 楼</strong>；</li>
-    <li>每条回复从 <strong>2 楼</strong>开始递增；</li>
-    <li>删除某条回复后，该楼层保留「已被删除」占位，<strong>楼号不重排</strong>，方便引用和追溯。</li>
-  </ul>
-  <h3>5.4 编辑与删除</h3>
-  <ul>
-    <li>作者本人和管理员可以编辑主题 / 回复，编辑后页面上会显示编辑时间；</li>
-    <li>删除是<strong>软删除</strong>：内容不再展示，但记录保留，便于事后核查；</li>
-    <li>被删除的主题在版块列表里不再出现，被删除的回复只留楼层占位。</li>
-  </ul>
-  <h2 id="upload">6. 图片与附件</h2>
-  <ul>
-    <li>支持 JPG / PNG / GIF / WebP，单张 ≤5MB；</li>
-    <li>选图后会弹出裁剪框：在图片上拖动框选要保留的区域，然后点「确认裁剪」；裁剪框里还有「旋转 90°」，每点一次图片顺时针转 90°、可以连续点，旋转后会重新打开裁剪框，需要重新框选；不想裁就点「使用原图」，点「取消」则放弃这次上传；</li>
-    <li>确认后自动把 Markdown 图片链接插入到光标所在位置；</li>
-    <li>服务器会校验真实图片格式（不只看扩展名），随机重命名，并<strong>加密落盘</strong>；</li>
-    <li>附件链接带<strong>防盗链</strong>校验：只能在站内页面里正常显示，直接打开图片地址、从外站引用或没有来源页（Referer）的请求都会返回 404；正常看帖不受影响，页面里已显示的图片仍可由浏览器「另存为」保存，服务端无法阻止；</li>
-    <li>头像最终统一成 256×256 方形，但<strong>不会二次裁切</strong>：点过「确认裁剪」的，服务端只把结果等比缩放到 256 以内、再用白底补成方形，构图完全由你在裁剪框里决定；</li>
-    <li>头像如果直接点「使用原图」（没走裁剪），服务端会退回旧逻辑、居中裁成 256×256，可能切掉边缘——想保留完整构图，请在裁剪框里框住整张图再点「确认裁剪」；</li>
-    <li>图片可以在链接后加 <code>{align=left}</code> / <code>{align=center}</code> / <code>{align=right}</code> 控制对齐，不写则按默认行内显示；</li>
-    <li>只有「贡献者」及以上角色可以设置个人主页背景 / 全站背景图。</li>
-  </ul>
-  <div class="warn"><strong>上传失败先看这两条</strong>
-    格式必须是 JPG / PNG / GIF / WebP，单张不超过 5MB；文件头与扩展名不符会被拒绝（改扩展名没有用）。更多排查见 <a href="./faq.html#trouble">排错速查表</a>。</div>
-  <h2 id="mention">7. @提及与通知</h2>
-  <ul>
-    <li>在主题或回复里写 <code>@某人</code>，被提到的人会收到通知；</li>
-    <li><code>@用户名</code> 和 <code>@昵称</code> 都可以，例如 <code>@dave-2</code> 或 <code>@豆浆小明</code>；</li>
-    <li>同一楼里 @ 同一个人只会通知一次，也不会给自己发通知；</li>
-    <li>通知页最多展示最近 100 条，未读数显示在顶栏铃铛上。</li>
-  </ul>
-  <h2 id="collect">8. 收藏、草稿、点赞</h2>
-  <table>
-    <thead><tr><th>功能</th><th>说明</th></tr></thead>
-    <tbody>
-      <tr><td>收藏</td><td>主题页点「收藏」，之后在「收藏」页按收藏时间倒序查看</td></tr>
-      <tr><td>草稿</td><td>发帖时自动保存；草稿页可继续编辑或删除</td></tr>
-      <tr><td>点赞</td><td>每条回复下面可以点赞 / 取消，数字实时更新</td></tr>
-    </tbody>
-  </table>
-  <h2 id="profile">9. 个人主页与形象</h2>
-  <ul>
-    <li>个人主页（点头像或名字）展示最近 10 个主题和 10 条回复；</li>
-    <li>在「设置」里可以改头像、改密码、管理 2FA；</li>
-    <li><strong>头衔</strong>：贡献者及以上角色可以设置头衔与颜色；蓝色系（色相 180°~270°）属于管理岗专属标识，普通贡献者设置蓝色会被拒绝；</li>
-    <li><strong>背景</strong>：贡献者及以上可以设置全站背景色 / 背景图、个人主页背景图。</li>
-  </ul>
-  <h2 id="rename">10. 修改用户名与昵称</h2>
-  <table>
-    <thead><tr><th>项目</th><th>规则</th></tr></thead>
-    <tbody>
-      <tr><td>用户名</td><td>英文字母、数字、连字符；2~32 位，首尾必须是字母或数字；全站唯一</td></tr>
-      <tr><td>昵称</td><td>中文、字母、数字、下划线、连字符；2~20 位；全站唯一；可不设</td></tr>
-      <tr><td>展示</td><td>论坛里正常只显示昵称，没设昵称就显示用户名；个人主页和后台会额外标 <code>@用户名</code> 用于识别</td></tr>
-      <tr><td>登录 / @提及</td><td>用户名或昵称都可以</td></tr>
-      <tr><td>改名额度</td><td><strong>滚动 5 个月内最多改 2 次，用户名和昵称共用额度</strong>；同一次同时改两项会消耗 2 次</td></tr>
-      <tr><td>验证</td><td>改名前必须输入当前密码</td></tr>
-      <tr><td>入口</td><td>「设置」页顶部「修改用户名 / 昵称」</td></tr>
-    </tbody>
-  </table>
-  <p>额度用完后页面会显示「下次可修改时间」，时间到了自动恢复。老账号里带下划线或中文的历史用户名不受新规则影响，只约束新设置的名字。用户名与昵称还<strong>跨表唯一</strong>：昵称不能与别人的用户名相同，反之亦然，校验都在盲索引上完成。</p>
-  <h2 id="limits">11. 发帖限额</h2>
-  <p>站主或管理员可以按<strong>指定用户、角色或整个版面</strong>设置发帖数量限制，用来抑制刷版：</p>
-  <ul>
-    <li>形如「在技术分享版，每 1 小时最多 2 帖」，时间窗可设 1 分钟 ~ 90 天，帖数可设 1 ~ 10000；</li>
-    <li>范围可以是<strong>指定用户</strong>（可再限定某版面）、<strong>某个角色</strong>（如「所有会员」）或<strong>版面全体</strong>；不选版面则对全站生效；</li>
-    <li>优先级从高到低：指定用户规则 &gt; 角色规则 &gt; 全部用户规则；同一范围内<strong>版面规则优先于全站规则</strong>；</li>
-    <li>测试账号本来就不能发帖；<strong>站点官方号不受限额约束</strong>，也不能被设限；</li>
-    <li>计数包含<strong>主题和回复</strong>，也包含你已经删除的内容，所以删帖不能重置额度；</li>
-    <li>超限时发帖 / 回帖会被拦下，并提示「预计什么时候可以再发」；</li>
-    <li>发帖页（选好版块后）和主题页的回帖框上方会显示本版剩余额度，方便你提前知道。</li>
-  </ul>
-  <p>如果你觉得限制不合理，可以直接联系管理员调整，不用反复尝试发帖。</p>
-  <h2 id="report">12. 举报与处理</h2>
-  <ul>
-    <li>主题和每条回复都有「举报」入口，理由可选垃圾广告、辱骂攻击、色情低俗、违法信息、泄露隐私、其他，可补充 ≤500 字说明；</li>
-    <li>每人每天最多提交 10 次举报；</li>
-    <li>同一内容不能重复举报（等管理员处理完才能再报）；</li>
-    <li>提交后所有在职管理员与站主会立即收到通知；</li>
-    <li>管理员处理时会写处理备注；处理结果会通知你；</li>
-    <li><strong>举报记录永久保留</strong>，系统不提供删除接口，这是审计要求。</li>
-  </ul>
-  <h2 id="codecard">13. 代码卡片（HTML/CSS/JS）</h2>
-  <ul>
-    <li>主题首楼和每条回复都可以附一个代码卡片，合计 ≤50KB；</li>
-    <li>创建成功后把 <code>[[card:编号]]</code> 粘贴到正文任意位置即可<strong>内嵌</strong>，每帖最多 7 个，超出保存会报错；卡片也可以在多个帖子里分别引用；</li>
-    <li>正文里已经内嵌的卡片，不会再在主题底部重复展示；</li>
-    <li>卡片在 <code>iframe sandbox</code> 里运行，并带严格 CSP：<strong>不能发网络请求、不能读站点 Cookie、不能跳转</strong>；内嵌时由服务端生成沙箱 iframe 标记；</li>
-    <li>支持在卡片里写 HTML、CSS、JS，用来做小演示、小工具、数据可视化；</li>
-    <li>管理员可以下架卡片，下架后原代码仍保留备查；正文内嵌位置会显示「[代码卡片不可用]」；</li>
-    <li>如果卡片一片空白，通常是 JS 报错或做了被 CSP 禁止的网络请求，可以打开浏览器控制台看具体错误。</li>
-  </ul>
-  <h2 id="security">14. 安全与隐私</h2>
-  <ul>
-    <li><strong>全站登录可见</strong>：未登录访问任何页面都会跳转到登录页；</li>
-    <li><strong>字段级加密</strong>：用户名、昵称、邮箱、头衔、2FA 密钥、标题、正文、草稿、附件原名、代码卡片、举报说明等都以 AES-256-GCM 加密存储，密钥不在数据库里；</li>
-    <li><strong>盲索引</strong>：为了还能按用户名 / 邮箱精确查找，另存了 HMAC 盲索引，它不可逆推原文；</li>
-    <li>密钥丢失 = 数据永久不可读，所以站长必须把密钥离线备份，并与数据库备份分开存放；</li>
-    <li>建议：绑定 2FA、不要在多个站点复用密码、公共电脑用完点「退出」。</li>
-  </ul>
-  <h2 id="faq">15. 常见问题</h2>
-  <h3>为什么没有注册按钮？</h3>
-  <p>这是邀请制私密论坛，账号由站主 / 管理员开通。登录页有「注册说明」链接（也可以直接访问 <code>/register</code>），但页面上的邮箱框只用来重发激活邮件或重置密码，<strong>不会创建账号</strong>。</p>
-  <h3>忘记密码怎么办？</h3>
-  <p>登录页点「忘记密码」走邮箱重置；站点没配 SMTP 时请找站主在后台「重置密码」，他会给你一个新临时密码。</p>
-  <h3>动态码一直提示错误？</h3>
-  <p>先确认手机时间开启了自动同步（TOTP 对时间敏感）；还不行就用一次恢复码登录，然后在「设置 → 两步验证」里重新绑定。</p>
-  <h3>用户名和昵称有什么区别？</h3>
-  <p>用户名是登录标识（只能英文数字连字符，全站唯一）；昵称是展示名（可以中文）。日常界面显示昵称，登录和 @ 两者都认。</p>
-  <h3>为什么我改了名字，别人还能 @ 我旧名字？</h3>
-  <p>旧名字立即失效，@ 旧名字不会通知到你；请让对方改用新名字。</p>
-  <h3>发帖提示「额度已用完」？</h3>
-  <p>管理员对你在这个版面设了发帖上限，页面会显示多久之后可以再发；需要调整请联系管理员。</p>
-  <h3>为什么看不到某个版块或某个帖子？</h3>
-  <p>先看<a href="#visibility">4.1 版块与帖子可见性</a>：如果版块设了最低访问角色而你的角色不够，该版块根本不会出现在首页和发帖页，直接访问还是 404；如果版块能进但帖子看不到，多半是主题设为「私密」，或者你在「不给谁看」名单里、不在「指定可见」名单里。管理岗和作者本人始终能看到自己可见范围内的主题；需要放宽限制请联系站主或管理员调整。</p>
-  <h3>图片为什么不能「另存为」/ 复制图片地址打不开？</h3>
-  <p>图片有防盗链：链接只在站内页面加载时有效，直接打开、从外站引用或没有来源页的请求都会 404，所以复制地址到别处打不开是正常的。但图片显示在页面里之后，浏览器的「保存图片 / 另存为」由浏览器完成，服务端拦不住；防盗链防的是外链盗用和直链分享，不是禁止你本地保存。</p>
-  <p>其余问题（上传失败、搜索不全、能否看到访客、手机端等）见 <a href="./faq.html">常见问题</a> 页。</p>
-  <h2 id="feedback">16. 反馈</h2>
-  <p>功能建议、使用问题、举报处理有异议，都可以直接站内 @ 站主或管理员，或在「后台」相关的帖子下留言。涉及安全的问题请私下联系站主，不要在公开版面贴出复现步骤。</p>
-</article>
+  <section class="hero">
+    <h1>页面已迁移</h1>
+    <p class="lead">「用户使用指南」已经移到用户文档区，正在自动跳转。若浏览器没有反应，请点下面的按钮。</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="./user/guide.html">前往用户文档 · 使用指南</a>
+      <a class="btn" href="./user/index.html">用户文档首页</a>
+      <a class="btn" href="./index.html">文档首页</a>
+    </div>
+  </section>
 </main>
 
 <footer class="footer">
-  <span>豆浆论坛技术文档 · MIT License</span>
-  <span>
-    <a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a> ·
-    <a href="./使用指南.md">Markdown 版用户手册</a>
-  </span>
+  <span>豆浆论坛文档 · MIT License</span>
+  <span><a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a></span>
 </footer>
 <script src="./assets/site.js"></script>
 </body>

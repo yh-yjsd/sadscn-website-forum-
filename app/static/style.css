@@ -22,6 +22,12 @@
   color-scheme: light;
 }
 
+/* 三态主题：auto = 无 data-theme（跟随系统媒体查询）；
+   light/dark = 显式覆盖系统偏好。light 在深色系统下也保持浅色。 */
+html[data-theme="light"] {
+  color-scheme: light;
+}
+
 html[data-theme="dark"] {
   color-scheme: dark;
   --bg: #14171c;
@@ -291,6 +297,54 @@ input:-webkit-autofill:focus {
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-actions { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+/* ---------- 外观主题（跟随系统 / 浅色 / 深色） ---------- */
+.theme-mode-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* ---------- 色值输入规范化提示 ---------- */
+.hint-error { color: var(--danger); }
+.input-invalid {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 22%, transparent);
+}
+
+/* ---------- 从本地图片取色（纯前端） ---------- */
+.color-picker { margin-top: 4px; }
+.color-picker-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.color-picker-toolbar .hint { margin: 0; }
+.color-picker-trigger { cursor: pointer; }
+.color-picker-file { display: none; }
+.color-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.color-palette[hidden] { display: none; }
+.color-swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+.color-swatch:hover { transform: scale(1.12); box-shadow: 0 2px 8px rgba(0, 0, 0, .22); }
+.color-swatch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0, 0, 0, .22);
+}
 
 /* ---------- Flash ---------- */
 .flashes { padding-bottom: 0; }

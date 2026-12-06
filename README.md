@@ -11,8 +11,8 @@
 
 在登录墙之内还有两级内容边界：**版块最低角色**（低于门槛看不到版块）与**主题级可见性**（公开 / 私密 / 指定可见 / 对部分人隐藏），不满足时列表不可见、直连一律 404，不暴露内容是否存在。
 
-- 完整使用说明（面向普通用户）：[`docs/使用指南.md`](docs/使用指南.md)，登录后站内也渲染为「指南」页面（`/about`）；未登录访问 `/about` 会 302 到公开文档站
-- 技术文档站：<https://docs90.sadscn.com>（源码在 `docs/`，GitHub Pages 托管，含架构 / 部署 / 参考 / 安全 / FAQ）
+- 用户文档（面向普通会员）：[`docs/使用指南.md`](docs/使用指南.md)，与公开文档站的「用户文档」区同源；登录后站内 `/about` 渲染的也是这份文件（未登录访问 `/about` 会 302 到公开文档站）
+- 开发者文档（架构 / 参考 / 部署 / 安全）：源码在 [`docs/dev/`](docs/dev/index.html)，与用户文档一起发布在公开文档站 <https://docs90.sadscn.com>（GitHub Pages 托管，无构建、无外部 CDN）
 - 设计依据：仓库根目录的 `小型论坛设计与实现方案.md`（v7）
 
 ---
@@ -24,6 +24,7 @@
 - [快速开始](#快速开始)
 - [配置项](#配置项)
 - [使用说明](#使用说明)
+- [文档站](#文档站)
 - [项目结构](#项目结构)
 - [架构与实现要点](#架构与实现要点)
 - [数据模型](#数据模型)
@@ -143,17 +144,57 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 
 ## 使用说明
 
-面向普通用户的完整手册在 [`docs/使用指南.md`](docs/使用指南.md)，内容包括：
+面向普通用户的完整手册在 [`docs/使用指南.md`](docs/使用指南.md)，只讲操作与体验，不涉及实现细节，内容包括：
 
-- 拿账号与注册说明页（公开页面、邮箱框会发哪些邮件）
+- 账号与角色、拿账号与注册说明页（公开页面、邮箱框会发哪些邮件）
 - 第一次使用（激活 / 改密 / 绑定 2FA / 恢复码）；未登录访问 `/about` 的去向
-- 界面导览、浏览与搜索、**版块访问级别（最低角色）**
-- 发帖、Markdown 语法（含图片对齐与正文内嵌代码卡片）、楼层规则、编辑与删除、**帖子可见性（给谁看 / 不给谁看）**、**帖子协议与站点版权**
-- 图片上传与裁剪（含旋转 90° 与头像归一化）、**附件防盗链与「另存图像」**、@提及与通知、收藏 / 草稿 / 点赞
-- 个人形象、**改名规则与额度**、**发帖限额（按用户 / 版面 / 角色）**、举报流程
-- 安全与隐私（含后台越权 404）、16 条常见问题
+- 界面导览、浏览与搜索，以及**版块访问级别（最低角色）**
+- 发帖、Markdown 语法（含图片裁剪与旋转、对齐、正文内嵌代码卡片）、楼层规则、编辑与删除、**帖子可见性（给谁看 / 不给谁看）**、**帖子协议与站点版权**
+- 图片上传与头像处理、**附件防盗链与「另存图像」**、@提及与通知、收藏 / 草稿 / 点赞
+- 个人主页与设置（头像 / 头衔 / 背景 / 2FA）、**改名规则与额度**、**发帖限额（按用户 / 版面 / 角色）**、举报流程
+- 隐私与安全建议、常见问题速查（完整 FAQ 见 [`docs/user/faq.html`](docs/user/faq.html)）
 
-同一份文档由 `/about` 路由渲染成站内「指南」页面（顶栏与页脚都有入口），**改 `docs/使用指南.md` 即改页面**，不需要改模板。未登录访问 `/about` 不会渲染站内页面，而是 302 到公开文档站（`DOCS_URL`）。
+同一份文档由 `/about` 路由渲染成站内「指南」页面（顶栏与页脚都有入口），**改 `docs/使用指南.md` 即改页面**，不需要改模板。未登录访问 `/about` 不会渲染站内页面，而是 302 到公开文档站（`DOCS_URL`）。**论坛站内只渲染用户文档；开发者文档只在公开文档站提供。**
+
+---
+
+## 文档站
+
+公开文档站 <https://docs90.sadscn.com> 是 GitHub Pages 托管的纯静态站（源码在 `docs/`，无构建步骤、无外部 CDN）。站点按读者分成两部分：
+
+- **用户文档**（`docs/user/`）：面向普通会员，只讲操作与体验；`docs/user/guide.html` 与站内 `/about` 渲染的 `docs/使用指南.md` 同源；
+- **开发者文档**（`docs/dev/`）：架构、加密与盲索引、权限与可见性判定、数据模型、路由、部署、安全与验收，以仓库当前代码为准。
+
+目录结构：
+
+```text
+docs/
+  index.html          文档首页：用户 / 开发者两栏入口
+  user/
+    index.html        用户文档首页 / 目录
+    guide.html        使用指南（与 docs/使用指南.md 同源）
+    faq.html          用户常见问题
+  dev/
+    index.html        开发者文档首页：快速开始 / 配置项 / 测试与验收
+    architecture.html 架构与实现要点
+    reference.html    参考手册（数据模型 / 路由 / 常量）
+    deployment.html   部署与运维
+    security.html     安全模型
+  使用指南.md         站内 /about 渲染的用户手册（唯一真源）
+  assets/             site.css / site.js（无构建、无外部 CDN）
+  404.html            自定义 404
+  CNAME               自定义域名 docs90.sadscn.com
+  .nojekyll           关闭 GitHub Pages 的 Jekyll 处理
+  architecture.html、deployment.html、reference.html、security.html、
+  getting-started.html、guide.html、faq.html
+                      拆分前旧路径的跳转页（meta refresh 到 docs/user/ 或 docs/dev/）
+```
+
+文档站自检：
+
+```bash
+python check_docs.py   # 递归扫描 docs/ 下所有 HTML：标签闭合、样式脚本引用、内部链接与跳转目标
+```
 
 ---
 
@@ -179,11 +220,15 @@ app/
   templates/      Jinja2 模板（含 base 与宏、深色模式、沙箱卡片）
   static/         style.css / main.js / default-avatar.svg
 docs/
-  使用指南.md      用户手册（同时由站内 /about 渲染）
-  index.html       技术文档站首页（GitHub Pages 源目录）
-  architecture.html  architecture / security / reference / deployment / guide / faq 等分页
+  使用指南.md      用户手册唯一真源（同时由站内 /about 渲染）
+  index.html       文档首页：用户 / 开发者两栏入口（GitHub Pages 源目录）
+  user/            用户文档：index / guide / faq
+  dev/             开发者文档：index / architecture / reference / deployment / security
   assets/          site.css / site.js（无构建、无外部 CDN）
+  404.html         自定义 404
   CNAME            自定义域名 docs90.sadscn.com
+  architecture.html、deployment.html 等
+                   拆分前旧路径的跳转页（meta refresh 到 user/ 或 dev/）
 init_db.py        建表 + 站主 + 初始版块
 init_official.py  创建站点官方号 admin（密码同站主、2FA 独立）
 announce.py       以官方号在公告版发一条通知（发版时由部署脚本调用）
@@ -191,9 +236,9 @@ run.py            Waitress 启动
 bootstrap.py      本地 .deps/ 引导（可选，不存在时无副作用）
 rotate_keys.py    密钥在线轮换（全量重加密 + 盲索引重建 + 上传文件重加密）
 reset_2fa.py      站主 2FA 应急重置（本机执行，写 audit.log）
-verify.py         端到端验收（303 项）
+verify.py         端到端验收（306 项）
 verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始化幂等）
-check_docs.py     文档站自检：内部链接、标签闭合、样式脚本引用
+check_docs.py     文档站自检：递归扫描 docs/ 下所有 HTML 的内部链接、标签闭合与样式脚本引用
 ```
 
 ---
@@ -474,8 +519,9 @@ check("名字", 条件, 实际值)          # 直接追加；脚本最后统一�
 ## 测试与验收
 
 ```bash
-python verify.py        # 303 项端到端检查
+python verify.py        # 306 项端到端检查
 python verify_ops.py    # 10 项运维检查（需先跑 verify.py）
+python check_docs.py    # 文档站自检（递归检查 docs/ 下所有 HTML）
 ```
 
 `verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、图片对齐标记、正文内嵌代码卡片及 7 个上限、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、测试账号只读、站点官方号、注册说明页（公开访问 / 已登录 404 / 说明可编辑 / 未知邮箱与未配 SMTP 的提示 / 邮箱格式校验）、指南页渲染、登录限速、密文落库抽样、**版块访问级别**（四种门槛的创建 / 修改 / 越权 404）、**主题可见性**（private / allow / deny、名单上限与不存在用户、回复继承、列表 / 搜索 / 收藏 / 个人主页过滤）、**`/about` 未登录 302 到文档站**、**附件防盗链**（无 Referer / 跨站 404）、**后台越权 404**。

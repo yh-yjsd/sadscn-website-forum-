@@ -256,6 +256,26 @@ def main():
     carol.post("/login/2fa", {"code": pyotp.TOTP(carol_secret).now()})
     check("管理员重新登录成功", carol.get("/").status_code == 200)
 
+    # ---------- 三态主题（跟随系统 / 浅色 / 深色） ----------
+    home_html = alice.get("/").data
+    settings_html = alice.get("/settings/profile").data
+    main_js = alice.get("/static/main.js").data
+    theme_css = alice.get("/static/style.css").data
+    check(
+        "三态主题按钮与跟随系统逻辑存在",
+        b'id="theme-toggle"' in home_html
+        and b"removeAttribute('data-theme')" in home_html
+        and b"data-theme-set" in settings_html
+        and b"theme-current-label" in settings_html
+        and b"prefers-color-scheme" in main_js
+        and b"addEventListener" in main_js
+        and b"auto" in main_js
+        and b"light" in main_js
+        and b"dark" in main_js
+        and b'html[data-theme="light"]' in theme_css
+        and b'html[data-theme="dark"]' in theme_css,
+    )
+
     # ---------- 权限矩阵 ----------
     check("会员访问 /admin → 404", alice.get("/admin").status_code == 404)
     check("会员访问 /admin/reports → 404", alice.get("/admin/reports").status_code == 404)
@@ -344,6 +364,21 @@ def main():
     check("邮箱不能与他人重复", "已被其他账号使用".encode() in response.data)
     response = bob.get("/settings/profile")
     check("个人设置页回显邮箱", b"bob@example.com" in response.data)
+
+    # ---------- 个人设置：本地图片取色 + 色值输入规范化 ----------
+    profile_page = bob.get("/settings/profile")
+    check(
+        "设置页含从图片取色与莫奈取色",
+        profile_page.data.count(b"data-color-picker data-target") >= 2
+        and profile_page.data.count("从图片取色".encode()) >= 2
+        and profile_page.data.count("莫奈取色".encode()) >= 2,
+    )
+    check(
+        "色值输入框带规范化标记",
+        profile_page.data.count(b"data-hex-input") == 2
+        and b'maxlength="7"' in profile_page.data
+        and profile_page.data.count(b"data-hex-hint") >= 2,
+    )
 
     # ---------- 内容：发帖 / 回帖 / 楼层 ----------
     alice.get("/topic/new")
