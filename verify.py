@@ -501,7 +501,10 @@ def main():
     att_id = response.get_json()["id"]
     served = alice.get("/attachment/%s" % att_id, headers={"Referer": "http://localhost/topic/1"})
     check("附件鉴权输出内容正确", served.status_code == 200 and served.data == png)
-    check("直接打开附件（无 Referer）→ 403", alice.get("/attachment/%s" % att_id).status_code == 403)
+    check(
+        "无 Referer 时仍可加载（避免隐私插件误伤）",
+        alice.get("/attachment/%s" % att_id).status_code == 200,
+    )
     check(
         "外站引用附件 → 403",
         alice.get(

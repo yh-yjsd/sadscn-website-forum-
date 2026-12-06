@@ -20,10 +20,14 @@ def serve(aid):
     att = db.session.get(Attachment, aid)
     if att is None:
         abort(404)
-    # 防盗链：只允许站内页面引用（浏览器直接打开/外站引用一律 403）
+    # 防盗链：只拦截明确来自外站的引用；没有 Referer（浏览器隐私设置/直接打开）放行，
+    # 否则部分浏览器或隐私插件会导致站内图片全部 403。
     referer = request.headers.get("Referer", "")
-    if not referer or not referer.startswith(request.host_url):
-        abort(403)
+    if referer:
+        from urllib.parse import urlparse
+
+        if urlparse(referer).netloc and urlparse(referer).netloc != request.host:
+            abort(403)
 
     path = current_app.config["UPLOAD_DIR"] / att.stored_name
     try:
