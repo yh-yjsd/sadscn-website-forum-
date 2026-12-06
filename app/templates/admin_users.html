@@ -26,7 +26,6 @@
             {{ title_badge(user) }}
           </span>
           <div class="small muted">@{{ user.username }} · {{ user.email or '无邮箱' }}</div>
-          {% if not user.is_official %}
           <details>
             <summary class="small" style="cursor:pointer">改名称 / 邮箱</summary>
             <form method="post" action="{{ url_for('admin.set_identity', uid=user.id) }}" style="margin-top:6px">
@@ -38,7 +37,21 @@
               <p class="hint" style="margin:4px 0 0">不消耗用户自己的改名额度。</p>
             </form>
           </details>
-          {% endif %}
+          <details>
+            <summary class="small" style="cursor:pointer">设置头像</summary>
+            <form method="post" action="{{ url_for('admin.set_avatar', uid=user.id) }}" style="margin-top:6px">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <div class="upload-holder">
+                <input type="hidden" name="avatar_att_id" value="">
+                <input type="file" accept="image/jpeg,image/png,image/webp" data-upload-purpose="avatar">
+                <p class="hint">≤2MB，自动裁成 256×256；上传后点「保存头像」生效。</p>
+              </div>
+              <button class="btn btn-tiny" type="submit" style="margin-top:4px">保存头像</button>
+              {% if user.avatar_att_id %}
+                <button class="btn btn-tiny btn-ghost" type="submit" name="clear_avatar" value="1">恢复默认</button>
+              {% endif %}
+            </form>
+          </details>
         </td>
         <td>
           {% if user.is_owner %}

@@ -264,6 +264,38 @@ def reset_avatar(uid):
     return redirect(request.referrer or url_for("admin.users"))
 
 
+@bp.route("/users/<int:uid>/avatar", methods=["POST"])
+@login_required
+@admin_required
+def set_avatar(uid):
+    """站主 / 管理员给任意账号（含官方号）设置或清除头像。"""
+    from .auth import _owned_attachment
+
+    user = db.session.get(User, uid)
+    if user is None:
+        abort(404)
+    if user.is_owner and user.id != current_user.id:
+        abort(403)
+    if request.form.get("clear_avatar") == "1":
+        user.avatar_att_id = None
+        message = "已重置为默认头像"
+    else:
+        att_id = request.form.get("avatar_att_id", type=int)
+        if not att_id:
+            flash("请先选择并上传一张头像图片", "error")
+            return redirect(url_for("admin.users"))
+        att = _owned_attachment(att_id, "avatar")
+        user.avatar_att_id = att.id
+        message = "已为该账号设置头像"
+    db.session.commit()
+    current_app.logger.info(
+        "avatar_set_by_owner target=%s att=%s operator=%s",
+        uid, user.avatar_att_id, current_user.id,
+    )
+    flash(message, "success")
+    return redirect(url_for("admin.users"))
+
+
 @bp.route("/codecard/<int:cid>/disable", methods=["POST"])
 @login_required
 @admin_required
@@ -436,8 +468,10 @@ def reset_password(uid):
 @login_required
 @owner_required
 def set_identity(uid):
-    """站主直接改任意账号的用户名 / 昵称 / 邮箱，不消耗改名额度。"""
-    user = _user_or_404(uid)
+    """站主直接改任意账号（含官方号）的用户名 / 昵称 / 邮箱，不消耗改名额度。"""
+    user = db.session.get(User, uid)
+    if user is None:
+        abort(404)
     username = (request.form.get("username") or "").strip()
     nickname = (request.form.get("nickname") or "").strip()
     email = (request.form.get("email") or "").strip()

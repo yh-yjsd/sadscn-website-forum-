@@ -1177,6 +1177,51 @@ def main():
     )
     check("站主改邮箱也要查重", "邮箱已被其他账号使用".encode() in response.data)
 
+    # ---------- 站主为他人 / 官方号设置头像与改名 ----------
+    owner.get("/admin/users")
+    response = owner.post(
+        "/api/upload",
+        {"purpose": "avatar"},
+        files={"file": (io.BytesIO(png), "owner-avatar.png")},
+    )
+    check("站主上传头像成功", response.status_code == 200, response.status_code)
+    owner_avatar_id = response.get_json()["id"]
+    response = owner.post(
+        "/admin/users/%s/avatar" % alice_uid,
+        {"avatar_att_id": str(owner_avatar_id)},
+        follow_redirects=True,
+    )
+    check("站主可为他人设置头像", "已为该账号设置头像".encode() in response.data)
+    with app.app_context():
+        check(
+            "头像已写入目标账号",
+            db.session.get(User, alice_uid).avatar_att_id == owner_avatar_id,
+        )
+    response = owner.post(
+        "/admin/users/%s/avatar" % alice_uid, {"clear_avatar": "1"}, follow_redirects=True
+    )
+    check("站主可清除他人头像", "已重置为默认头像".encode() in response.data)
+
+    response = owner.post(
+        "/admin/users/%s/avatar" % official_id,
+        {"avatar_att_id": str(owner_avatar_id)},
+        follow_redirects=True,
+    )
+    check("官方号也能被设置头像", "已为该账号设置头像".encode() in response.data)
+
+    response = owner.post(
+        "/admin/users/%s/identity" % official_id,
+        {"username": "official", "nickname": "站点官方", "email": ""},
+        follow_redirects=True,
+    )
+    check("站主可以改官方号名称", "已更新该账号".encode() in response.data)
+    with app.app_context():
+        check("官方号用户名已更新", User.find_by_username("official") is not None)
+    check(
+        "改名后官方号仍不可封禁",
+        owner.post("/admin/users/%s/ban" % official_id, {}).status_code == 403,
+    )
+
     # ---------- 登录限速 ----------
     attacker = Client()
     attacker.get("/login")
