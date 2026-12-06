@@ -574,7 +574,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
   .form-actions { flex-wrap: wrap; }
   .form-actions .btn { flex: 1 1 auto; text-align: center; }
   .table-wrap { border-radius: 10px; }
-  table.data { min-width: 540px; }
+  table.data { min-width: 400px; }
   .pager { flex-wrap: wrap; gap: 8px; }
   .pager .btn { flex: 1 1 auto; text-align: center; }
   .card { padding: 14px; }
@@ -596,4 +596,22 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
   .badge { font-size: 11px; padding: 1px 7px; }
   .btn { padding: 7px 12px; }
   .hint { font-size: 11.5px; }
+}
+
+/* ---------- 窄屏：顶栏不裁切 + 后台次要信息折叠 ---------- */
+.topbar-inner { flex-wrap: wrap; row-gap: 6px; }
+.brand { flex: 0 0 auto; }
+.userbox { flex-wrap: wrap; row-gap: 6px; max-width: 100%; }
+
+@media (max-width: 720px) {
+  .topbar-inner { gap: 6px 10px; padding: 8px 10px; }
+  .mainnav { flex: 0 0 100%; width: 100%; }
+  .userbox { margin-left: auto; }
+  .hide-sm { display: none !important; }
+}
+
+@media (max-width: 420px) {
+  .me-name { display: none; }
+  .userbox { gap: 6px; font-size: 12.5px; }
+  .userbox .badge { display: none; }
 }

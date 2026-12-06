@@ -13,7 +13,7 @@
 <div class="table-wrap">
   <table class="data">
     <thead>
-      <tr><th>#</th><th>用户</th><th>角色</th><th>头衔</th><th>2FA</th><th>状态</th><th>操作</th></tr>
+      <tr><th>#</th><th>用户</th><th>角色</th><th class="hide-sm">头衔</th><th class="hide-sm">2FA</th><th>状态</th><th>操作</th></tr>
     </thead>
     <tbody>
       {% for user in users %}
@@ -25,7 +25,7 @@
             <strong>{{ user.display_name }}</strong>
             {{ title_badge(user) }}
           </span>
-          <div class="small muted">@{{ user.username }} · {{ user.email or '无邮箱' }}</div>
+          <div class="small muted">@{{ user.username }}<span class="hide-sm"> · {{ user.email or '无邮箱' }}</span></div>
           <details>
             <summary class="small" style="cursor:pointer">改名称 / 邮箱</summary>
             <form method="post" action="{{ url_for('admin.set_identity', uid=user.id) }}" style="margin-top:6px">
@@ -68,7 +68,7 @@
             </form>
           {% endif %}
         </td>
-        <td>
+        <td class="hide-sm">
           {% if user.can_have_title %}
             {% if user.title %}{{ title_badge(user) }}{% else %}<span class="muted small">未设置</span>{% endif %}
             <details>
@@ -84,7 +84,7 @@
             <span class="muted small">无资格</span>
           {% endif %}
         </td>
-        <td class="small">
+        <td class="small hide-sm">
           {% if user.totp_secret %}<span class="badge">已绑定</span>{% else %}<span class="badge badge-muted">未绑定</span>{% endif %}
           {% if user.needs_totp %}<span class="small muted">强制</span>{% endif %}
         </td>
