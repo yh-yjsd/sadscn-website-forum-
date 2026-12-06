@@ -14,7 +14,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h2>获取激活邮件</h2>
   <div class="form-row">
-    <label for="email">邮箱（站主开通账号时用的那个）</label>
+    <label for="email">邮箱</label>
     <input id="email" name="email" type="email" maxlength="254" required placeholder="you@example.com">
     <p class="hint">
       提交后会根据邮箱状态发送邮件：账号未激活 → 发激活链接；账号已激活 → 发重置密码链接。
