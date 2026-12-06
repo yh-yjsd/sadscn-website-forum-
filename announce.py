@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--title", required=True, help="公告标题（≤120 字）")
     parser.add_argument("--body", required=True, help="公告正文（Markdown）")
     parser.add_argument("--board", default="notice", help="版块 slug，默认 notice")
+    parser.add_argument("--commit", default="", help="附带提交编号，如 b0937c9")
     args = parser.parse_args()
 
     app = create_app()
@@ -30,6 +31,8 @@ def main():
             sys.exit("公告版块不存在：%s" % args.board)
         title = (args.title or "").strip()[:120] or "站点公告"
         body = (args.body or "").strip() or title
+        if args.commit:
+            body = body.rstrip() + "\n\n提交：`%s`" % args.commit
         topic = Topic(
             board_id=board.id,
             author_id=official.id,
