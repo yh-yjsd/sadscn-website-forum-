@@ -377,6 +377,9 @@ class Site(db.Model):
     name = db.Column(db.String(60), nullable=False)
     description = db.Column(db.String(200), default="")
     status = db.Column(db.String(16), nullable=False, default="draft")
+    # 访问级别：public 任何人 / member 登录会员 / contributor 贡献者+ / owner 仅站主
+    access = db.Column(db.String(16), nullable=False, default="public")
+    custom_domain = db.Column(db.String(120))
     domain = db.Column(db.String(120))
     repo_path = db.Column(db.String(120))
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
@@ -409,7 +412,32 @@ class SitePage(db.Model):
     slug = db.Column(db.String(60), nullable=False)
     title = db.Column(db.String(120), nullable=False)
     content = db.Column(db.Text, nullable=False, default="")
+    mode = db.Column(db.String(16), nullable=False, default="markdown")
     sort_order = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class SiteAsset(db.Model):
+    __tablename__ = "site_assets"
+    __table_args__ = (db.UniqueConstraint("site_id", "attachment_id", name="ux_site_asset"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    site_id = db.Column(db.Integer, db.ForeignKey("sites.id"), nullable=False, index=True)
+    attachment_id = db.Column(db.Integer, db.ForeignKey("attachments.id"), nullable=False)
+    name = db.Column(db.String(120), nullable=False, default="")
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+    site = db.relationship("Site", backref="assets", lazy="selectin")
+
+
+class SiteHit(db.Model):
+    __tablename__ = "site_hits"
+    __table_args__ = (db.UniqueConstraint("site_id", "path", name="ux_site_hit"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    site_id = db.Column(db.Integer, db.ForeignKey("sites.id"), nullable=False, index=True)
+    path = db.Column(db.String(120), nullable=False, default="/")
+    count = db.Column(db.Integer, nullable=False, default=0)
     updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
 

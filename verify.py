@@ -1638,6 +1638,64 @@ def main():
     response = owner.post("/sites/%s/publish" % admin_site_id, follow_redirects=True)
     check("管理员可直接发布（无 Token 时给出失败提示）", "发布失败".encode() in response.data)
 
+    # 站点设置 / 服务端鉴权 / 统计 / 资源 / HTML 页面
+    sitebob.get("/sites/%s" % bob_site_id)
+    sitebob.post(
+        "/sites/%s/settings" % bob_site_id,
+        {"access": "owner", "custom_domain": "my.example.com"},
+    )
+    with app.app_context():
+        row = db.session.get(Site, bob_site_id)
+        check("站点访问级别已保存", row.access == "owner")
+        check("自定义域名已保存", row.custom_domain == "my.example.com")
+    check(
+        "site-auth：会员访问 owner 级站点被拒",
+        alice.get("/api/site-auth?site=bob-site").get_json().get("allowed") is False,
+    )
+    check(
+        "site-resolve 按自定义域名反查 slug",
+        alice.get("/api/site-resolve?host=my.example.com").get_json().get("slug")
+        == "bob-site",
+    )
+    check(
+        "site-auth：站主放行",
+        owner.get("/api/site-auth?site=bob-site").get_json().get("allowed") is True,
+    )
+    pixel = alice.get("/api/site-hit?site=bob-site&path=/about")
+    check(
+        "site-hit 返回统计信标",
+        pixel.status_code == 200 and pixel.headers.get("Content-Type") == "image/gif",
+    )
+    with app.app_context():
+        from app.models import SiteAsset, SiteHit
+
+        check("访问统计已记录", (SiteHit.query.filter_by(site_id=bob_site_id).first().count or 0) >= 1)
+    sitebob.get("/sites/%s" % bob_site_id)
+    sitebob.post(
+        "/sites/%s/assets" % bob_site_id,
+        data={"asset": (io.BytesIO(b"hello asset"), "res.txt")},
+        content_type="multipart/form-data",
+    )
+    with app.app_context():
+        check("站点资源已上传", SiteAsset.query.filter_by(site_id=bob_site_id).count() >= 1)
+    sitebob.get("/sites/%s" % bob_site_id)
+    sitebob.post(
+        "/sites/%s" % bob_site_id,
+        {"page_slug": "raw", "page_title": "HTML 页", "page_content": "<h1>hi</h1>", "mode": "html"},
+    )
+    with app.app_context():
+        from app.models import SitePage
+
+        check(
+            "HTML 模式页面已保存",
+            SitePage.query.filter_by(site_id=bob_site_id, slug="raw").first().mode == "html",
+        )
+    with app.app_context():
+        raw_page = SitePage.query.filter_by(site_id=bob_site_id, slug="raw").first()
+        raw_page_id = raw_page.id
+    preview = sitebob.get("/sites/%s/preview/%s" % (bob_site_id, raw_page_id))
+    check("页面预览可打开", preview.status_code == 200 and b"<h1>hi</h1>" in preview.data)
+
     # whoami + CORS
     guest.get("/login")
     who = guest.get("/api/whoami")

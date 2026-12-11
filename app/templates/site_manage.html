@@ -17,16 +17,30 @@
   {% for page in site.pages %}
     <div class="spread" style="border-bottom:1px solid var(--border);padding:8px 0">
       <div><strong>{{ page.title }}</strong> <span class="small muted">/{{ page.slug }}.html</span></div>
-      <a class="btn btn-ghost btn-tiny" href="{{ url_for('sitehub.edit_page', sid=site.id, pid=page.id) }}">编辑</a>
+      <div class="row">
+        <a class="btn btn-ghost btn-tiny" href="{{ url_for('sitehub.preview', sid=site.id, pid=page.id) }}" target="_blank" rel="noopener">预览</a>
+        <a class="btn btn-ghost btn-tiny" href="{{ url_for('sitehub.edit_page', sid=site.id, pid=page.id) }}">编辑</a>
+      </div>
     </div>
   {% else %}
     <p class="muted">还没有页面，在下面添加第一个页面。</p>
   {% endfor %}
 </div>
 
-<form method="post" class="card">
+<form method="post" class="card" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h2>添加页面</h2>
+  <div class="form-row">
+    <label>内容格式</label>
+    <select name="mode" style="width:auto">
+      <option value="markdown">Markdown</option>
+      <option value="html">HTML（原样输出）</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label>或上传 .md / .html 文件（UTF-8，≤2MB，会覆盖下面的内容）</label>
+    <input type="file" name="page_file" accept=".md,.markdown,.html,.htm">
+  </div>
   <div class="form-row">
     <label>页面标识（小写字母/数字/连字符）</label>
     <input name="page_slug" required maxlength="60" placeholder="about">
@@ -47,6 +61,58 @@
     <button class="btn" type="submit">添加</button>
   </div>
 </form>
+
+<div class="card">
+  <h2>站点设置</h2>
+  <form method="post" action="{{ url_for('sitehub.settings', sid=site.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-row">
+      <label>访问级别</label>
+      <select name="access" style="width:auto">
+        {% for value, label in [('public','所有人可看'),('member','仅登录会员'),('contributor','仅贡献者及以上'),('owner','仅站主')] %}
+          <option value="{{ value }}" {{ 'selected' if site.access == value }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <p class="hint">需要 Worker 服务端鉴权才真正生效（见文档）。</p>
+    </div>
+    <div class="form-row">
+      <label>自定义域名（可选，需先在 Cloudflare Pages 绑定）</label>
+      <input name="custom_domain" maxlength="120" value="{{ site.custom_domain or '' }}" placeholder="www.example.com">
+    </div>
+    <div class="form-actions"><button class="btn" type="submit">保存设置</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>站点资源</h2>
+  <form method="post" action="{{ url_for('sitehub.upload_asset', sid=site.id) }}" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="file" name="asset" required>
+    <button class="btn btn-tiny" type="submit">上传</button>
+    <span class="hint">≤20MB，任意类型；发布时一并上传到站点 assets/。</span>
+  </form>
+  {% for asset in assets %}
+    <div class="spread" style="border-top:1px solid var(--border);padding:6px 0">
+      <span class="small">{{ asset.name }} <span class="muted">/attachment/{{ asset.attachment_id }}</span></span>
+      <form method="post" action="{{ url_for('sitehub.delete_asset', sid=site.id, aid=asset.attachment_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-ghost btn-tiny" type="submit">移除</button>
+      </form>
+    </div>
+  {% else %}
+    <p class="muted small">还没有资源。</p>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>访问统计</h2>
+  <p class="small">总访问：<strong>{{ total_hits }}</strong></p>
+  {% for hit in hits %}
+    <div class="small muted">{{ hit.path }} · {{ hit.count }} 次</div>
+  {% else %}
+    <p class="muted small">暂无数据。</p>
+  {% endfor %}
+</div>
 
 <div class="card">
   <h2>发布</h2>

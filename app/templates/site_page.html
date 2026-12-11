@@ -5,8 +5,19 @@
   <h1>编辑页面</h1>
   <a class="small" href="{{ url_for('sitehub.manage', sid=site.id) }}">← 返回站点</a>
 </div>
-<form method="post" class="card">
+<form method="post" class="card" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-row">
+    <label>内容格式</label>
+    <select name="mode" style="width:auto">
+      <option value="markdown" {{ 'selected' if page.mode == 'markdown' }}>Markdown</option>
+      <option value="html" {{ 'selected' if page.mode == 'html' }}>HTML（原样输出）</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label>或上传 .md / .html 文件覆盖内容（UTF-8，≤2MB）</label>
+    <input type="file" name="page_file" accept=".md,.markdown,.html,.htm">
+  </div>
   <div class="form-row">
     <label>标题</label>
     <input name="page_title" required maxlength="120" value="{{ page.title }}">

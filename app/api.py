@@ -4,7 +4,7 @@ import io
 import mimetypes
 import uuid
 
-from flask import Blueprint, abort, current_app, jsonify, request, url_for
+from flask import Blueprint, abort, current_app, jsonify, make_response, request, url_for
 from flask_login import current_user, login_required
 from PIL import Image
 
@@ -61,6 +61,72 @@ def _whoami_cors(resp, origin):
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
         resp.headers["Vary"] = "Origin"
     return resp
+
+
+GIF_PIXEL = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!"
+    b"\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00"
+    b"\x00\x02\x02D\x01\x00;"
+)
+
+
+@bp.route("/site-hit", methods=["GET"])
+def site_hit():
+    """站点访问统计：1x1 透明 GIF 信标，无需 CORS。"""
+    from .models import Site, SiteHit
+
+    slug = (request.args.get("site") or "")[:40]
+    path = (request.args.get("path") or "/")[:120]
+    site = Site.query.filter_by(slug=slug).first()
+    if site is not None:
+        row = SiteHit.query.filter_by(site_id=site.id, path=path).first()
+        if row is None:
+            row = SiteHit(site_id=site.id, path=path, count=0)
+            db.session.add(row)
+        row.count = (row.count or 0) + 1
+        row.updated_at = utcnow()
+        db.session.commit()
+    response = make_response(GIF_PIXEL)
+    response.headers["Content-Type"] = "image/gif"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.route("/site-resolve", methods=["GET"])
+def site_resolve():
+    """把自定义域名解析到站点 slug（供 Cloudflare Worker 使用）。"""
+    from .models import Site
+
+    host = (request.args.get("host") or "").strip().lower()[:120]
+    site = Site.query.filter_by(custom_domain=host).first() if host else None
+    if site is None:
+        return jsonify(slug="")
+    return jsonify(slug=site.slug, status=site.status)
+
+
+@bp.route("/site-auth", methods=["GET"])
+def site_auth():
+    """供 Cloudflare Worker 服务端鉴权：按站点访问级别判断当前登录用户能否访问。"""
+    from .models import Site
+
+    slug = (request.args.get("site") or "")[:40]
+    site = Site.query.filter_by(slug=slug).first()
+    if site is None:
+        return jsonify(allowed=False, reason="not_found"), 404
+    logged = current_user.is_authenticated
+    rank = current_user.rank if logged else -1
+    allowed = site.access == "public" or (
+        logged
+        and (
+            site.access == "member"
+            or (site.access == "contributor" and rank >= 2)
+            or (site.access == "owner" and rank >= 4)
+        )
+    )
+    data = {"allowed": bool(allowed), "access": site.access, "logged_in": logged}
+    if logged:
+        data.update(display_name=current_user.display_name, role=current_user.role)
+    return jsonify(data)
 
 
 @bp.route("/whoami", methods=["GET", "OPTIONS"])
