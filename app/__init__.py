@@ -2,7 +2,17 @@
 
 import logging
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
+from flask import (
+    Flask,
+    abort,
+    current_app,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from flask_login import current_user, logout_user
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -177,8 +187,9 @@ def _register_hooks(app):
         if current_user.needs_totp and not current_user.totp_secret:
             if endpoint not in ALWAYS_ALLOWED | {"auth.setup_2fa"}:
                 return redirect(url_for("auth.setup_2fa"))
-        if current_user.is_guest and endpoint not in GUEST_ALLOWED:
-            abort(403)
+        if current_user.is_authenticated and getattr(current_user, "is_guest", False):
+            if endpoint not in GUEST_ALLOWED:
+                abort(403)
         if current_user.is_test_account:
             # 测试账号（用户名含 test）只读：能看、不能写，也不能打开编辑/发帖表单
             if endpoint in TEST_READONLY_BLOCKED_VIEWS:
@@ -291,10 +302,26 @@ def _register_error_handlers(app):
 
     @app.errorhandler(403)
     def forbidden(_err):
+        if getattr(current_user, "is_authenticated", False) and getattr(
+            current_user, "is_guest", False
+        ):
+            return _render(
+                403,
+                "访客账号尚未开通",
+                "你当前是访客权限，只能访问个人设置；等待站主/管理员开通后再浏览论坛。",
+            )
         return _render(403, "没有权限", "你没有权限访问这个页面或执行这个操作。")
 
     @app.errorhandler(404)
     def not_found(_err):
+        if getattr(current_user, "is_authenticated", False) and getattr(
+            current_user, "is_guest", False
+        ):
+            return _render(
+                403,
+                "访客账号尚未开通",
+                "你当前是访客权限，只能访问个人设置；等待站主/管理员开通后再浏览论坛。",
+            )
         return _render(404, "页面不存在", "你访问的内容不存在，或已被移除。")
 
     @app.errorhandler(413)

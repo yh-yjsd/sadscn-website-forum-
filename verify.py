@@ -1573,6 +1573,11 @@ def main():
     check("访客访问首页 → 403", visitor.get("/").status_code == 403)
     check("访客访问版块 → 403", visitor.get("/b/general").status_code == 403)
     check("访客可访问个人设置", visitor.get("/settings/profile").status_code == 200)
+    check(
+        "访客访问不存在页面 → 403 而非 404",
+        visitor.get("/nope-not-here").status_code == 403,
+        visitor.get("/nope-not-here").status_code,
+    )
     check("访客可改密码", visitor.get("/settings/password").status_code == 200)
     with app.app_context():
         visitor_id = User.find_by_username("visitor1").id
