@@ -1,7 +1,7 @@
 // Cloudflare Worker：把 <slug>.pages.sadscn.com 的请求映射到 Pages 项目的 /sites/<slug>/
 // 并在服务端做访问鉴权：public 直接放行，其它级别向论坛 /api/site-auth 校验登录态。
 //
-// 部署：Cloudflare Dashboard → Workers → 新建 → 粘贴代码 → 路由 `*.pages.sadscn.com/*`
+// 部署：Cloudflare Dashboard → Workers → 新建 → 粘贴代码 → 路由 `*.sadscn.com/*`
 // 环境变量（Worker Settings → Variables）：
 //   PAGES_ORIGIN  = https://sadscn-sites.pages.dev
 //   FORUM_ORIGIN  = https://09.sadscn.com
@@ -12,9 +12,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const host = url.hostname;
+    // 论坛自身/文档/邮件等保留子域，直接交给源站处理
+    const RESERVED = new Set(["09", "www", "docs90", "ssh", "mail", "admin", "api"]);
     let slug = "";
-    if (host.endsWith(".pages.sadscn.com")) {
+    if (host.endsWith(".sadscn.com")) {
       slug = host.split(".")[0];
+      if (RESERVED.has(slug)) {
+        return fetch(request);
+      }
     } else {
       // 自定义域名：向论坛查询映射
       try {

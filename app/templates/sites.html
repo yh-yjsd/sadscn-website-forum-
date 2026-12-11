@@ -6,7 +6,7 @@
   <a class="btn" href="{{ url_for('sitehub.new') }}">新建站点</a>
 </div>
 
-{% if limit %}<p class="hint">每个账号最多 {{ limit }} 个站点；发布后地址为 <code>https://&lt;站点标识&gt;.pages.sadscn.com/</code></p>{% endif %}
+{% if limit %}<p class="hint">每个账号最多 {{ limit }} 个站点；发布后地址为 <code>https://&lt;站点标识&gt;.sadscn.com/</code></p>{% endif %}
 
 <div class="card">
   {% for site in sites %}

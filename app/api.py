@@ -49,7 +49,7 @@ def _json_body():
 # 点赞（幂等切换）
 # --------------------------------------------------------------------------- #
 
-WHOAMI_ORIGIN_SUFFIXES = (".pages.sadscn.com", ".pages.dev")
+WHOAMI_ORIGIN_SUFFIXES = (".sadscn.com", ".pages.dev")
 
 
 def _whoami_cors(resp, origin):

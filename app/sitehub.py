@@ -239,7 +239,7 @@ def publish_or_flash(site):
         return False
     site.status = "published"
     site.repo_path = repo_path
-    site.domain = "%s.pages.sadscn.com" % site.slug
+    site.domain = "%s.sadscn.com" % site.slug
     site.published_at = utcnow()
     db.session.commit()
     current_app.logger.info(

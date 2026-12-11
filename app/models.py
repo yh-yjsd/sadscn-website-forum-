@@ -396,7 +396,7 @@ class Site(db.Model):
 
     @property
     def url(self):
-        return "https://%s.pages.sadscn.com/" % self.slug if self.status == "published" else None
+        return "https://%s.sadscn.com/" % self.slug if self.status == "published" else None
 
     @property
     def page_count(self):
