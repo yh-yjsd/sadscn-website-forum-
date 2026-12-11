@@ -354,6 +354,8 @@ def new_user():
         nickname = (request.form.get("nickname") or "").strip()
         email = (request.form.get("email") or "").strip()
         role = request.form.get("role", "member")
+        if role not in ("guest", "member", "contributor", "admin"):
+            role = "member"
         if not valid_username(username):
             flash("用户名只能用英文字母、数字和连字符（2~32 位，首尾须为字母或数字）", "error")
             return redirect(url_for("admin.new_user"))
@@ -366,8 +368,6 @@ def new_user():
         if smtp_configured() and not email:
             flash("已配置 SMTP 时必须填写邮箱（用于发送激活邮件）", "error")
             return redirect(url_for("admin.new_user"))
-        if role not in ("member", "contributor", "admin"):
-            role = "member"
         if User.find_by_username(username) or User.find_by_nickname(username):
             flash("用户名已存在", "error")
             return redirect(url_for("admin.new_user"))
@@ -575,7 +575,7 @@ def set_identity(uid):
 def set_role(uid):
     user = _user_or_404(uid)
     new_role = request.form.get("role")
-    if user.is_owner or new_role not in ("member", "contributor", "admin"):
+    if user.is_owner or new_role not in ("guest", "member", "contributor", "admin"):
         abort(403)
     old_role = user.role
     user.role = new_role

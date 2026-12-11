@@ -36,6 +36,7 @@ from .helpers import (
 )
 from .limits import block_message, quota_state
 from .models import (
+    AttachmentTopic,
     MAX_VISIBILITY_USERS,
     REPORT_REASONS,
     VISIBILITY_OPTIONS,
@@ -189,6 +190,25 @@ def _can_view_topic(topic_obj, user=None):
 # --------------------------------------------------------------------------- #
 # 首页 / 版块
 # --------------------------------------------------------------------------- #
+
+ATTACH_RE = re.compile(r"/attachment/(\d+)")
+
+
+def _sync_attachment_topics(topic_obj):
+    """重建「附件 → 主题」关联：正文里出现的 /attachment/<id> 记为引用。"""
+    ids = set()
+    texts = [topic_obj.content or ""]
+    texts += [
+        post.content or ""
+        for post in Post.query.filter_by(topic_id=topic_obj.id).all()
+    ]
+    for text in texts:
+        ids.update(int(value) for value in ATTACH_RE.findall(text))
+    AttachmentTopic.query.filter_by(topic_id=topic_obj.id).delete()
+    for aid in ids:
+        db.session.add(AttachmentTopic(attachment_id=aid, topic_id=topic_obj.id))
+    db.session.commit()
+
 
 def _hot_order():
     """热度：回复数×3 + 点赞×4 + 精华 +25（SQLite 兼容）。"""
@@ -421,6 +441,7 @@ def new_topic():
             Draft.query.filter_by(id=draft_to_delete, user_id=current_user.id).delete()
 
         db.session.commit()
+        _sync_attachment_topics(topic_obj)
         current_app.logger.info("topic_created id=%s board=%s", topic_obj.id, board_obj.id)
         return redirect(url_for("forum.topic", tid=topic_obj.id))
 
@@ -528,6 +549,7 @@ def edit_topic(tid):
             _save_visibility(topic_obj, visibility, visibility_users)
             notify_mentions(content, current_user, topic_obj, post=None)
             db.session.commit()
+            _sync_attachment_topics(topic_obj)
             current_app.logger.info("topic_edited id=%s by=%s", tid, current_user.id)
             flash("主题已更新", "success")
             return redirect(url_for("forum.topic", tid=tid))
@@ -560,6 +582,7 @@ def edit_post(pid):
             post.content = content
             notify_mentions(content, current_user, topic_obj, post=post)
             db.session.commit()
+            _sync_attachment_topics(topic_obj)
             current_app.logger.info("post_edited id=%s by=%s", pid, current_user.id)
             flash("回复已更新", "success")
             return redirect(url_for("forum.topic", tid=post.topic_id) + "#floor-%d" % post.floor)

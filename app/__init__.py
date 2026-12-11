@@ -28,6 +28,15 @@ OPEN_ENDPOINTS = {
 ALWAYS_ALLOWED = {"auth.logout", "static"}
 
 # 测试账号（用户名含 test）只读：允许的写操作，以及禁止打开的写页面
+GUEST_ALLOWED = {
+    "auth.profile",
+    "auth.change_password",
+    "auth.setup_2fa",
+    "auth.delete_account",
+    "auth.logout",
+    "static",
+}
+
 TEST_READONLY_ALLOWED = {"auth.change_password", "auth.setup_2fa", "auth.logout"}
 TEST_READONLY_BLOCKED_VIEWS = {"forum.new_topic", "forum.edit_topic", "forum.edit_post"}
 
@@ -165,6 +174,8 @@ def _register_hooks(app):
         if current_user.needs_totp and not current_user.totp_secret:
             if endpoint not in ALWAYS_ALLOWED | {"auth.setup_2fa"}:
                 return redirect(url_for("auth.setup_2fa"))
+        if current_user.is_guest and endpoint not in GUEST_ALLOWED:
+            abort(403)
         if current_user.is_test_account:
             # 测试账号（用户名含 test）只读：能看、不能写，也不能打开编辑/发帖表单
             if endpoint in TEST_READONLY_BLOCKED_VIEWS:

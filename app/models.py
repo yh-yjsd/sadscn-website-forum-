@@ -16,8 +16,8 @@ def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-ROLE_RANK = {"member": 1, "contributor": 2, "admin": 3, "owner": 4}
-ROLE_LABELS = {"member": "会员", "contributor": "贡献者", "admin": "管理员", "owner": "站主"}
+ROLE_RANK = {"guest": 0, "member": 1, "contributor": 2, "admin": 3, "owner": 4}
+ROLE_LABELS = {"guest": "访客", "member": "会员", "contributor": "贡献者", "admin": "管理员", "owner": "站主"}
 TITLE_ROLES = ("contributor", "admin", "owner")
 BG_ROLES = ("contributor", "admin", "owner")
 TFA_ROLES = ("admin", "owner")
@@ -164,9 +164,15 @@ class User(UserMixin, db.Model):
         return ROLE_RANK.get(self.role, 0)
 
     @property
+    def is_guest(self):
+        return self.role == "guest"
+
+    @property
     def role_label(self):
         if self.is_deleted:
             return "已注销"
+        if self.is_guest:
+            return "访客"
         if self.is_official:
             return "官方号"
         if self.is_test_account:
@@ -337,6 +343,15 @@ class Like(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), primary_key=True)
     post_id = db.Column(db.Integer, db.ForeignKey("posts.id"), primary_key=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class AttachmentTopic(db.Model):
+    __tablename__ = "attachment_topics"
+
+    attachment_id = db.Column(
+        db.Integer, db.ForeignKey("attachments.id"), primary_key=True
+    )
+    topic_id = db.Column(db.Integer, db.ForeignKey("topics.id"), primary_key=True)
 
 
 class TopicLike(db.Model):

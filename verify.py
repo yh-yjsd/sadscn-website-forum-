@@ -547,6 +547,42 @@ def main():
         alice.get("/b/general?sort=bogus").status_code == 200,
     )
 
+    # ---------- 附件按主题可见性鉴权 ----------
+    alice.get("/topic/%s" % topic_id)
+    response = alice.post(
+        "/api/upload",
+        {"purpose": "file"},
+        files={"file": (io.BytesIO(b"private attachment"), "secret.txt")},
+    )
+    secret_id = response.get_json()["id"]
+    alice.get("/topic/new")
+    alice.post(
+        "/topic/new",
+        {
+            "board": "general",
+            "title": "私密附件测试",
+            "content": "[机密](/attachment/%s)" % secret_id,
+            "visibility": "private",
+        },
+        follow_redirects=False,
+    )
+    alice.get("/topic/%s" % topic_id)
+    check(
+        "私密主题附件：作者可下载",
+        alice.get(
+            "/attachment/%s" % secret_id, headers={"Referer": "http://localhost/topic/1"}
+        ).status_code
+        == 200,
+    )
+    bob.get("/topic/%s" % topic_id)
+    check(
+        "私密主题附件：其他会员 404",
+        bob.get(
+            "/attachment/%s" % secret_id, headers={"Referer": "http://localhost/topic/1"}
+        ).status_code
+        == 404,
+    )
+
     # ---------- 帖子附件（file purpose） ----------
     alice.get("/topic/%s" % topic_id)
     response = alice.post(
@@ -1142,7 +1178,13 @@ def main():
     check("游客看到自定义说明", "自定义说明".encode() in guest.get("/register").data)
     guest.get("/register")
     response = guest.post("/register", {"email": "nobody@example.com"}, follow_redirects=True)
-    check("未知邮箱提示联系站主", "没有找到该邮箱".encode() in response.data)
+    check(
+        "未知邮箱自动开号并发送激活邮件",
+        "激活邮件".encode() in response.data or "邮件发送失败".encode() in response.data,
+    )
+    with app.app_context():
+        newbie = User.find_by_email("nobody@example.com")
+        check("自助开号为访客角色", newbie is not None and newbie.role == "guest")
     guest.get("/register")
     response = guest.post("/register", {"email": "bob@example.com"}, follow_redirects=True)
     check(
@@ -1485,6 +1527,19 @@ def main():
     check("自助注销成功并退出", response.status_code == 302, response.status_code)
     with app.app_context():
         check("自助注销后不可登录", User.find_by_username("delme").is_active is False)
+
+    # ---------- 访客权限 ----------
+    temp_pw = create_user(owner, "visitor1", "guest")
+    visitor = Client()
+    first_login(visitor, "visitor1", temp_pw)
+    check("访客访问首页 → 403", visitor.get("/").status_code == 403)
+    check("访客访问版块 → 403", visitor.get("/b/general").status_code == 403)
+    check("访客可访问个人设置", visitor.get("/settings/profile").status_code == 200)
+    check("访客可改密码", visitor.get("/settings/password").status_code == 200)
+    with app.app_context():
+        visitor_id = User.find_by_username("visitor1").id
+    owner.post("/admin/users/%s/role" % visitor_id, {"role": "member"}, follow_redirects=True)
+    check("站主开通后访客可访问首页", visitor.get("/").status_code == 200)
 
     # ---------- 登录限速 ----------
     attacker = Client()

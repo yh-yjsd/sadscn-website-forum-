@@ -70,6 +70,23 @@ DEFAULT_REGISTER_INTRO = """## 如何加入豆浆论坛
 没有收到邮件？先检查垃圾箱；仍没有的话请联系站主核对邮箱。"""
 
 
+def _guest_username(email):
+    """由邮箱本地部分生成可用用户名；重名时加随机后缀。"""
+    import secrets
+
+    base = re.sub(r"[^a-z0-9-]", "", email.split("@")[0].lower())[:20]
+    if len(base) < 2:
+        base = "user"
+    if len(base) < 2 or base[0].isdigit() or base[-1] == "-":
+        base = "u" + base
+    candidate = base[:24]
+    for _ in range(20):
+        if User.find_by_username(candidate) is None:
+            return candidate
+        candidate = "%s-%s" % (base[:18], secrets.token_hex(2))
+    return "user-" + secrets.token_hex(4)
+
+
 def register_intro():
     row = db.session.get(Meta, REGISTER_INTRO_KEY)
     return (row.value if row is not None and row.value.strip() else DEFAULT_REGISTER_INTRO)
@@ -624,7 +641,27 @@ def register():
         if not EMAIL_RE.fullmatch(email):
             flash("邮箱格式不正确", "error")
         elif user is None:
-            flash("没有找到该邮箱对应的账号，请按上面的说明联系站主开通", "error")
+            # 自助开号：创建「访客」账号并发送激活邮件
+            from .crypto import blind_index
+
+            guest_name = _guest_username(email)
+            user = User(
+                username=guest_name,
+                username_bidx=blind_index(guest_name),
+                role="guest",
+                email=email,
+                email_bidx=blind_index(email),
+                is_active=False,
+                must_change_password=False,
+                created_at=utcnow(),
+            )
+            db.session.add(user)
+            db.session.commit()
+            token = _issue_email_token(user, "activate", ACTIVATE_TTL)
+            if send_activation_mail(user, token, current_app.config["SITE_URL"]):
+                flash("激活邮件已发送，请查收（含垃圾箱）；激活后为访客权限", "success")
+            else:
+                flash("邮件发送失败，请稍后再试", "error")
         elif not smtp_configured():
             flash("站点暂未配置邮件服务，请直接联系站主开通账号", "warn")
         elif limiter.too_many("register:%s" % client_ip(), 5, 3600):
