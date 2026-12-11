@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}编辑页面 · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>编辑页面</h1>
+  <a class="small" href="{{ url_for('sitehub.manage', sid=site.id) }}">← 返回站点</a>
+</div>
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-row">
+    <label>标题</label>
+    <input name="page_title" required maxlength="120" value="{{ page.title }}">
+  </div>
+  <div class="form-row">
+    <label>内容（Markdown）</label>
+    <textarea name="page_content" rows="14">{{ page.content }}</textarea>
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit">保存</button>
+    <button class="btn btn-ghost" type="submit" name="action" value="delete"
+            data-confirm="删除该页面？">删除</button>
+  </div>
+</form>
+{% endblock %}

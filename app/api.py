@@ -49,6 +49,42 @@ def _json_body():
 # 点赞（幂等切换）
 # --------------------------------------------------------------------------- #
 
+WHOAMI_ORIGIN_SUFFIXES = (".pages.sadscn.com", ".pages.dev")
+
+
+def _whoami_cors(resp, origin):
+    host = origin.split("//", 1)[-1]
+    if any(host.endswith(suffix) or host == suffix.lstrip(".") for suffix in WHOAMI_ORIGIN_SUFFIXES):
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Access-Control-Allow-Credentials"] = "true"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        resp.headers["Vary"] = "Origin"
+    return resp
+
+
+@bp.route("/whoami", methods=["GET", "OPTIONS"])
+def whoami():
+    """站点（*.pages.sadscn.com）读取当前登录态用；CORS 白名单仅限站点域名。"""
+    origin = request.headers.get("Origin", "")
+    if request.method == "OPTIONS":
+        return _whoami_cors(make_response("", 204), origin)
+    from .sitehub import can_create_sites
+
+    data = {"logged_in": current_user.is_authenticated}
+    if current_user.is_authenticated:
+        data.update(
+            username=current_user.username,
+            nickname=current_user.nickname,
+            display_name=current_user.display_name,
+            role=current_user.role,
+            role_label=current_user.role_label,
+            is_admin=current_user.is_admin,
+            can_create_sites=can_create_sites(current_user),
+        )
+    return _whoami_cors(jsonify(data), origin)
+
+
 @bp.route("/topic/<int:tid>/like", methods=["POST"])
 @login_required
 def topic_like(tid):

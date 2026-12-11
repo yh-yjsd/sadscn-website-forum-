@@ -1579,6 +1579,82 @@ def main():
     owner.post("/admin/users/%s/role" % visitor_id, {"role": "member"}, follow_redirects=True)
     check("站主开通后访客可访问首页", visitor.get("/").status_code == 200)
 
+    # ---------- 贡献者站点 ----------
+    check("会员访问站点管理 → 403", alice.get("/sites/").status_code == 403)
+    site_temp = create_user(owner, "sitebob", "contributor")
+    sitebob = Client()
+    first_login(sitebob, "sitebob", site_temp)
+    check("贡献者可访问站点管理", sitebob.get("/sites/").status_code == 200)
+    sitebob.get("/sites/new")
+    response = sitebob.post(
+        "/sites/new", {"slug": "bob-site", "name": "Bob 的站", "description": "测试"}
+    )
+    check("贡献者可创建站点", response.status_code == 302, response.status_code)
+    with app.app_context():
+        from app.models import Site
+
+        bob_site = Site.query.filter_by(slug="bob-site").first()
+        bob_site_id = bob_site.id
+    sitebob.get("/sites/%s" % bob_site_id)
+    response = sitebob.post(
+        "/sites/%s" % bob_site_id,
+        {
+            "page_slug": "about",
+            "page_title": "关于",
+            "page_content": "# 你好\n\n这是一个测试页面。",
+            "sort_order": "0",
+        },
+    )
+    check("贡献者可添加页面", response.status_code == 302, response.status_code)
+    sitebob.get("/sites/%s" % bob_site_id)
+    response = sitebob.post("/sites/%s/submit" % bob_site_id)
+    with app.app_context():
+        check("提交后进入待审核", db.session.get(Site, bob_site_id).status == "review", db.session.get(Site, bob_site_id).status)
+    page = owner.get("/admin/sites").data
+    check("后台站点审核可见", b"bob-site" in page)
+    response = owner.post("/admin/sites/%s/approve" % bob_site_id)
+    with app.app_context():
+        site_row = db.session.get(Site, bob_site_id)
+        check("未配置 Token 时发布失败并保留待审核", site_row.status == "review")
+
+    # 配额：会员不可创建；贡献者最多 2 个
+    sitebob.get("/sites/new")
+    sitebob.post("/sites/new", {"slug": "bob-site-2", "name": "第二站"})
+    sitebob.get("/sites/new")
+    response = sitebob.post(
+        "/sites/new", {"slug": "bob-site-3", "name": "第三站"}, follow_redirects=True
+    )
+    check("贡献者最多 2 个站点", "最多创建 2 个站点".encode() in response.data)
+
+    # 管理员（站主）建站可直接发布，无需先提交审核
+    from app.models import Site as _Site
+
+    with app.app_context():
+        admin_site = _Site(owner_id=owner_id, slug="admin-site", name="管理员站")
+        db.session.add(admin_site)
+        db.session.commit()
+        admin_site_id = admin_site.id
+    owner.get("/sites/%s" % admin_site_id)
+    response = owner.post("/sites/%s/publish" % admin_site_id, follow_redirects=True)
+    check("管理员可直接发布（无 Token 时给出失败提示）", "发布失败".encode() in response.data)
+
+    # whoami + CORS
+    guest.get("/login")
+    who = guest.get("/api/whoami")
+    check("whoami 未登录返回 logged_in=false", who.get_json().get("logged_in") is False)
+    who = alice.get("/api/whoami", headers={"Origin": "https://demo.pages.sadscn.com"})
+    check("whoami 返回登录信息", who.get_json().get("logged_in") is True)
+    check(
+        "whoami 对站点域名放行 CORS",
+        who.headers.get("Access-Control-Allow-Origin") == "https://demo.pages.sadscn.com",
+        who.headers,
+    )
+    who = alice.get("/api/whoami", headers={"Origin": "https://evil.example"})
+    check(
+        "whoami 对未知来源不放行 CORS",
+        "Access-Control-Allow-Origin" not in who.headers,
+    )
+
     # ---------- 登录限速 ----------
     attacker = Client()
     attacker.get("/login")

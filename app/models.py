@@ -362,6 +362,57 @@ class TopicLike(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
 
+SITE_STATUSES = ("draft", "review", "published", "offline")
+MAX_SITES_PER_USER = 2
+
+
+class Site(db.Model):
+    """贡献者创建的静态站点（发布到 Cloudflare Pages）。"""
+
+    __tablename__ = "sites"
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    slug = db.Column(db.String(40), nullable=False, unique=True)
+    name = db.Column(db.String(60), nullable=False)
+    description = db.Column(db.String(200), default="")
+    status = db.Column(db.String(16), nullable=False, default="draft")
+    domain = db.Column(db.String(120))
+    repo_path = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    published_at = db.Column(db.DateTime)
+
+    owner = db.relationship("User", lazy="joined")
+    pages = db.relationship(
+        "SitePage",
+        backref="site",
+        cascade="all, delete-orphan",
+        order_by="SitePage.sort_order",
+        lazy="selectin",
+    )
+
+    @property
+    def url(self):
+        return "https://%s.pages.sadscn.com/" % self.slug if self.status == "published" else None
+
+    @property
+    def page_count(self):
+        return len(self.pages)
+
+
+class SitePage(db.Model):
+    __tablename__ = "site_pages"
+    __table_args__ = (db.UniqueConstraint("site_id", "slug", name="ux_site_page_slug"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    site_id = db.Column(db.Integer, db.ForeignKey("sites.id"), nullable=False, index=True)
+    slug = db.Column(db.String(60), nullable=False)
+    title = db.Column(db.String(120), nullable=False)
+    content = db.Column(db.Text, nullable=False, default="")
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
 class Favorite(db.Model):
     __tablename__ = "favorites"
 

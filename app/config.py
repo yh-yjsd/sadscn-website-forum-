@@ -62,7 +62,7 @@ class Config:
 
     # --- 安全 ---
     SESSION_COOKIE_HTTPONLY = True
-    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SAMESITE = "None"  # 站点跨域读取 /api/whoami 需要
     PERMANENT_SESSION_LIFETIME = 60 * 60 * 24 * 7
     REMEMBER_COOKIE_HTTPONLY = True
     REMEMBER_COOKIE_DURATION = 60 * 60 * 24 * 7

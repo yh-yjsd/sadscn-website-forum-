@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}我的站点 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>我的站点</h1>
+  <a class="btn" href="{{ url_for('sitehub.new') }}">新建站点</a>
+</div>
+
+{% if limit %}<p class="hint">每个账号最多 {{ limit }} 个站点；发布后地址为 <code>https://&lt;站点标识&gt;.pages.sadscn.com/</code></p>{% endif %}
+
+<div class="card">
+  {% for site in sites %}
+    <div class="spread" style="border-bottom:1px solid var(--border);padding:10px 0">
+      <div>
+        <a href="{{ url_for('sitehub.manage', sid=site.id) }}"><strong>{{ site.name }}</strong></a>
+        <span class="badge badge-muted">{{ {'draft':'草稿','review':'待审核','published':'已发布','offline':'已下架'}[site.status] }}</span>
+        <div class="small muted">{{ site.slug }} · {{ site.page_count }} 个页面
+          {% if site.url %} · <a href="{{ site.url }}" target="_blank" rel="noopener">{{ site.url }}</a>{% endif %}
+        </div>
+      </div>
+      <a class="btn btn-ghost btn-tiny" href="{{ url_for('sitehub.manage', sid=site.id) }}">管理</a>
+    </div>
+  {% else %}
+    <p class="muted">还没有站点，点右上角「新建站点」。</p>
+  {% endfor %}
+</div>
+{% endblock %}

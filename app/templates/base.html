@@ -37,6 +37,7 @@
       <a href="{{ url_for('forum.favorites') }}">收藏</a>
       <a href="{{ url_for('forum.drafts') }}">草稿</a>
       <a href="{{ url_for('forum.about') }}">指南</a>
+      {% if current_user.rank >= 2 %}<a href="{{ url_for('sitehub.index') }}">站点</a>{% endif %}
       {% if current_user.is_admin %}
         <a href="{{ url_for('admin.dashboard') }}">后台
           {% if reports_pending %}<span class="badge badge-danger">{{ reports_pending }}</span>{% endif %}

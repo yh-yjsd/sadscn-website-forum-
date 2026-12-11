@@ -21,6 +21,7 @@ OPEN_ENDPOINTS = {
     "auth.reset",
     "auth.register",
     "forum.about",
+    "api.whoami",
     "static",
 }
 
@@ -116,9 +117,11 @@ def _register_blueprints(app):
     from .attachment import bp as attachment_bp
     from .auth import bp as auth_bp
     from .forum import bp as forum_bp
+    from .sitehub import bp as sitehub_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(forum_bp)
+    app.register_blueprint(sitehub_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(attachment_bp)
     app.register_blueprint(api_bp)

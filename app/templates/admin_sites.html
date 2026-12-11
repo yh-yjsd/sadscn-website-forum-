@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}站点审核 · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="spread page-head">
+  <h1>站点审核</h1>
+  <a class="small" href="{{ url_for('admin.dashboard') }}">← 后台首页</a>
+</div>
+
+<div class="table-wrap">
+<table class="data">
+  <thead><tr><th>#</th><th>站点</th><th>归属</th><th>页面</th><th>状态</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for site in sites %}
+    <tr>
+      <td>{{ site.id }}</td>
+      <td><strong>{{ site.name }}</strong><div class="small muted">{{ site.slug }} · {{ site.domain or '未发布' }}</div></td>
+      <td class="small">{{ site.owner.display_name if site.owner }}</td>
+      <td class="small">{{ site.page_count }}</td>
+      <td class="small">{{ {'draft':'草稿','review':'待审核','published':'已发布','offline':'已下架'}[site.status] }}</td>
+      <td>
+        <div class="row">
+          {% if site.status == 'review' %}
+            <form class="inline-form" method="post" action="{{ url_for('admin.site_approve', sid=site.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-tiny" type="submit">通过并发布</button>
+            </form>
+            <form class="inline-form" method="post" action="{{ url_for('admin.site_reject', sid=site.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-tiny btn-ghost" type="submit">退回</button>
+            </form>
+          {% elif site.status == 'published' %}
+            <form class="inline-form" method="post" action="{{ url_for('admin.site_approve', sid=site.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-tiny btn-ghost" type="submit">重新发布</button>
+            </form>
+          {% else %}
+            <a class="btn btn-ghost btn-tiny" href="{{ url_for('sitehub.manage', sid=site.id) }}">查看</a>
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">暂无站点。</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

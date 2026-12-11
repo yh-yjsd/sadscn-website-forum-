@@ -28,6 +28,8 @@ from .helpers import (
 )
 from .mail import send_activation_mail, smtp_configured
 from .models import (
+    Site,
+    SitePage,
     REPORT_REASONS,
     REPORT_STATUS_LABELS,
     ROLE_LABELS,
@@ -988,3 +990,40 @@ def register_page():
         intro=(row.value if row is not None else ""),
         default_intro=DEFAULT_REGISTER_INTRO,
     )
+
+# --------------------------------------------------------------------------- #
+# 站点审核
+# --------------------------------------------------------------------------- #
+
+@bp.route("/sites")
+@login_required
+@admin_required
+def sites():
+    items = Site.query.order_by(Site.created_at.desc()).all()
+    return render_template("admin_sites.html", sites=items)
+
+
+@bp.route("/sites/<int:sid>/approve", methods=["POST"])
+@login_required
+@admin_required
+def site_approve(sid):
+    from .sitehub import publish_or_flash
+
+    site = db.session.get(Site, sid)
+    if site is None:
+        abort(404)
+    publish_or_flash(site)
+    return redirect(url_for("admin.sites"))
+
+
+@bp.route("/sites/<int:sid>/reject", methods=["POST"])
+@login_required
+@admin_required
+def site_reject(sid):
+    site = db.session.get(Site, sid)
+    if site is None:
+        abort(404)
+    site.status = "draft"
+    db.session.commit()
+    flash("已退回草稿", "info")
+    return redirect(url_for("admin.sites"))
