@@ -29,7 +29,7 @@
 <article>
   <h1>开发者文档</h1>
   <p class="subtitle">面向部署者与二次开发者：把站点跑起来、理解实现、验收与上线。所有结论以仓库当前代码为准。</p>
-  <p>豆浆论坛是一个 Flask + SQLite 的服务端渲染论坛，没有前端构建步骤。字段级 AES-256-GCM 加密、HMAC 盲索引、登录墙、版块门槛 + 主题可见性两层访问控制，以及管理岗强制 2FA，是这套实现的重点。用户侧操作说明见 <a href="../user/index.html">用户文档</a>。</p>
+  <p>豆浆论坛是一个 Flask + SQLite 的服务端渲染论坛，没有前端构建步骤。字段级 AES-256-GCM 加密、HMAC 盲索引、登录墙、自助注册后的访客 403、版块门槛 + 主题可见性两层内容访问控制，以及管理岗强制 2FA，是这套实现的重点。用户侧操作说明见 <a href="../user/index.html">用户文档</a>。</p>
 
   <nav class="toc">
     <strong>本页目录</strong>
@@ -48,12 +48,12 @@
     <a class="card" href="./architecture.html">
       <div class="kicker">Architecture</div>
       <h3>架构与实现要点</h3>
-      <p>请求流水线与登录墙、注册说明页、字段加密与盲索引、启动密钥自检与在线轮换、权限模型、可见性判定、名称体系、发帖限额、渲染与沙箱、解密搜索、SQLite 迁移。</p>
+      <p>请求流水线与登录墙、自助注册与访客 403、字段加密与盲索引、启动密钥自检与在线轮换、权限模型、可见性判定、附件引用主题鉴权、名称体系、发帖限额、渲染与沙箱、解密搜索、SQLite 迁移。</p>
     </a>
     <a class="card" href="./reference.html">
       <div class="kicker">Reference</div>
       <h3>参考手册</h3>
-      <p>19 张表的数据模型、加密列与盲索引、正文语法、页面 / JSON / 后台路由总表、代码内常量、模板与脚本、错误页与状态码。</p>
+      <p>20 张表的数据模型（含 <code>attachment_topics</code>、<code>guest</code> 角色）、加密列与盲索引、正文语法、页面 / JSON / 后台路由总表、代码内常量、模板与脚本、错误页与状态码。</p>
     </a>
     <a class="card" href="./deployment.html">
       <div class="kicker">Deployment</div>
@@ -63,7 +63,7 @@
     <a class="card" href="./security.html">
       <div class="kicker">Security</div>
       <h3>安全模型</h3>
-      <p>威胁模型、三把密钥、加密边界、会话与 CSRF、限速、2FA、上传与附件、XSS/CSP、鉴权落点、日志、已知取舍、加固清单与事故响应。</p>
+      <p>威胁模型、三把密钥、加密边界、会话与 CSRF、限速、2FA、自助注册与访客 403、上传与附件引用主题鉴权、XSS/CSP、鉴权落点、日志、已知取舍、加固清单与事故响应。</p>
     </a>
   </div>
 
@@ -191,7 +191,7 @@ python run.py               # Waitress，默认监听 127.0.0.1:8000</code></pre
     <li>登录墙强制跳「修改密码」——新密码 8~128 位；</li>
     <li>强制跳「绑定两步验证」——扫描二维码，输入 6 位动态码；</li>
     <li>显示 10 个一次性恢复码，<strong>抄下来离线保存</strong>；</li>
-    <li>进入首页。之后到「后台 → 账号管理 → 开新账号」建号：配了 SMTP 走邮件激活，没配则页面显示一次性临时密码。</li>
+    <li>进入首页。之后到「后台 → 账号管理 → 开新账号」建号（可选方式）：配了 SMTP 走邮件激活，没配则页面显示一次性临时密码。更常用的是让用户自己在 <code>/register</code> 填邮箱自助注册：系统建「访客」账号并发 48 小时激活邮件，激活后自动登录为访客，站主在后台把角色改为「会员」即完成开通。</li>
   </ol>
 
   <h3 id="dev">本地调试</h3>
@@ -206,22 +206,22 @@ python run.py</code></pre>
   <pre><code>python verify.py        # 端到端验收，用独立目录 verify-out/，不碰开发库
 python verify_ops.py    # 运维验收（需先跑 verify.py，会用到它生成的 verify-out/）
 python check_docs.py    # 文档站自检：递归检查 docs/ 下所有 HTML 的标签、内部链接与资源引用</code></pre>
-  <p><code>verify.py</code> 覆盖登录墙与 CSRF、首登改密、TOTP 全流程、角色权限矩阵、版块门槛与主题可见性、发帖与楼层、编辑删除、举报与通知、上传与附件防盗链、代码卡片沙箱、搜索、改名额度、发帖限额、指南页、登录限速、密文落库抽样等。验收以脚本输出全绿为准；文档改动后务必重跑 <code>check_docs.py</code>。</p>
-  <div class="note"><strong>验收清单</strong>密钥自检通过、登录墙与 CSRF 生效、管理岗强制 2FA、可见性越权返回 404、附件防盗链返回 404、代码卡片沙箱隔离、发帖限额与改名额度按窗口生效、<code>verify.py</code> / <code>verify_ops.py</code> / <code>check_docs.py</code> 全部通过。</div>
+  <p><code>verify.py</code> 覆盖登录墙与 CSRF、首登改密、TOTP 全流程、角色权限矩阵、自助注册与访客 403、激活后自动登录、版块门槛与主题可见性、发帖与楼层、编辑删除、举报与通知、上传与附件防盗链及引用主题鉴权、代码卡片沙箱、搜索、改名额度、发帖限额、指南页、登录限速、密文落库抽样等（当前 332 项）。验收以脚本输出全绿为准；文档改动后务必重跑 <code>check_docs.py</code>。</p>
+  <div class="note"><strong>验收清单</strong>密钥自检通过、登录墙与 CSRF 生效、管理岗强制 2FA、访客越权返回 403、可见性越权返回 404、附件防盗链返回 404、被引用附件看不到引用主题返回 404、代码卡片沙箱隔离、发帖限额与改名额度按窗口生效、<code>verify.py</code>（332 项）/ <code>verify_ops.py</code> / <code>check_docs.py</code> 全部通过。</div>
 
   <h2 id="extend">开发约定</h2>
   <ul>
     <li><strong>加页面</strong>：在对应蓝图（<code>forum.py</code> / <code>auth.py</code> / <code>admin.py</code>）里加 <code>@bp.route</code>，按需加 <code>@login_required</code>、<code>@admin_required</code>、<code>@owner_required</code>；模板继承 <code>base.html</code>，表单带 <code>csrf_token</code> 隐藏域。</li>
     <li><strong>改表结构</strong>：新表改 <code>models.py</code> 靠 <code>create_all()</code>；给已有表加列必须写进 <code>_ensure_schema()</code> 的 <code>ALTER TABLE ADD COLUMN</code>，只加列 / 加索引，不重建表、不动数据。</li>
     <li><strong>加验收检查</strong>：在 <code>verify.py</code> 里追加 <code>check("名字", 条件, 实际值)</code>，脚本最后统一汇总；<code>Client</code> 会自动记忆并携带 CSRF token。</li>
-    <li><strong>权限落点</strong>：所有判断在服务端视图里再执行一次，前端隐藏只当体验；后台越权统一 <code>abort(404)</code>，不暴露路由是否存在。</li>
+    <li><strong>权限落点</strong>：所有判断在服务端视图里再执行一次，前端隐藏只当体验；访客越权统一 <code>abort(403)</code>（<code>GUEST_ALLOWED</code> 白名单），后台越权统一 <code>abort(404)</code>，不暴露路由是否存在。</li>
   </ul>
 
   <h2 id="devfaq">开发常见问题</h2>
   <h3>Python 3.13 装不上 Pillow？</h3>
   <p><code>requirements.txt</code> 锁定 <code>Pillow==10.4.0</code>，它没有 3.13 的轮子。可以改用 3.11 / 3.12 虚拟环境，或临时放宽 Pillow 版本后再装其余依赖，装完验证上传与头像裁剪。</p>
   <h3>想开放自助注册？</h3>
-  <p>当前设计是故意只提供邀请制。需要新增注册路由，并加上验证码 / 邮箱验证与防滥用限速，复用现有的开号逻辑；同时处理用户名、昵称、邮箱的盲索引唯一性，以及首登强制改密与 2FA 引导。改动会涉及 <code>auth.py</code>、模板与 <code>verify.py</code>。</p>
+  <p>现在已经开放：<code>/register</code> 对未知邮箱直接建 <code>role="guest"</code> 访客账号并发送 48 小时激活邮件，激活后自动登录为访客，站主在后台把角色改为「会员」才完成开通。若想让新注册直接获得会员权限，把 <code>app/auth.py::register()</code> 里的 <code>role="guest"</code> 改成 <code>role="member"</code>；如果要关闭自助注册，恢复“邮箱不存在只提示联系站主”的分支即可。两种方向都建议保留邮箱验证与限速（当前限速只约束“邮箱已存在、走发信分支”的提交，新邮箱建号分支可在 Nginx 对 <code>/register</code> 加 <code>limit_req</code>）。</p>
   <h3>如何新增一项验收检查？</h3>
   <p>在 <code>verify.py</code> 里追加 <code>check("名字", 条件, 实际值)</code>，脚本最后统一汇总。它使用独立数据目录 <code>verify-out/</code>，不会碰开发库；改名额度、发帖限额这类依赖真实时间的用例，可以直接改数据库里的时间戳来模拟窗口滚动。</p>
   <h3>迁移机器 / 换域名怎么办？</h3>

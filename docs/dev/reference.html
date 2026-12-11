@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>参考手册 · 豆浆论坛开发者文档</title>
-<meta name="description" content="豆浆论坛参考手册：19 张表的数据模型、页面 / JSON / 后台路由总表、排序与热度算法、代码内常量、模板与脚本清单、错误页与状态码；内容以仓库代码为准。">
+<meta name="description" content="豆浆论坛参考手册：20 张表的数据模型、页面 / JSON / 后台路由总表、排序与热度算法、代码内常量、模板与脚本清单、错误页与状态码；内容以仓库代码为准。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -34,7 +34,7 @@
     <nav class="toc">
       <strong>本页目录</strong>
       <ol>
-        <li><a href="#model">数据模型（19 张表）</a></li>
+        <li><a href="#model">数据模型（20 张表）</a></li>
         <li><a href="#encrypted">加密列与盲索引</a></li>
         <li><a href="#syntax">正文语法</a></li>
         <li><a href="#pages">页面路由</a></li>
@@ -47,14 +47,14 @@
       </ol>
     </nav>
 
-    <h2 id="model">数据模型（19 张表）</h2>
-    <p>全部定义在 <code>app/models.py</code>。启动时 <code>db.create_all()</code> 建缺失的表，<code>_ensure_schema()</code> 只做 <code>ALTER TABLE ADD COLUMN</code> 与 <code>CREATE INDEX IF NOT EXISTS</code> 的增量迁移，不重建表、不改已有数据。本轮新增的 <code>topic_visibility_users</code> 与 <code>topic_likes</code> 表由 <code>create_all()</code> 自动建；老库的 <code>boards.min_role</code>、<code>topics.license</code>、<code>topics.visibility</code> 由 <code>_ensure_schema()</code> 用 <code>ALTER TABLE ADD COLUMN</code> 补齐（默认值分别为 <code>member</code>、NULL、<code>public</code>）。SQLite 每条连接都开启 <code>foreign_keys=ON</code> 与 <code>journal_mode=WAL</code>。</p>
+    <h2 id="model">数据模型（20 张表）</h2>
+    <p>全部定义在 <code>app/models.py</code>。启动时 <code>db.create_all()</code> 建缺失的表，<code>_ensure_schema()</code> 只做 <code>ALTER TABLE ADD COLUMN</code> 与 <code>CREATE INDEX IF NOT EXISTS</code> 的增量迁移，不重建表、不改已有数据。本轮新增的 <code>attachment_topics</code>（附件 → 主题引用）、<code>topic_visibility_users</code> 与 <code>topic_likes</code> 表由 <code>create_all()</code> 自动建；老库的 <code>boards.min_role</code>、<code>topics.license</code>、<code>topics.visibility</code> 由 <code>_ensure_schema()</code> 用 <code>ALTER TABLE ADD COLUMN</code> 补齐（默认值分别为 <code>member</code>、NULL、<code>public</code>）。SQLite 每条连接都开启 <code>foreign_keys=ON</code> 与 <code>journal_mode=WAL</code>。</p>
     <table>
       <thead><tr><th>表</th><th>用途</th><th>关键列 / 索引与唯一约束</th></tr></thead>
       <tbody>
-        <tr><td><code>users</code></td><td>账号、角色、个人形象</td><td><code>username_enc</code>+<code>username_bidx</code>（唯一）、<code>nickname_enc</code>+<code>nickname_bidx</code>（唯一）、<code>email_enc</code>+<code>email_bidx</code>（唯一）、<code>password_hash</code>、<code>role</code>、<code>totp_secret_enc</code>、<code>avatar_att_id</code>/<code>site_bg_att_id</code>/<code>profile_bg_att_id</code>（→ <code>attachments.id</code>）、<code>is_active</code>、<code>must_change_password</code>、<code>is_official</code></td></tr>
+        <tr><td><code>users</code></td><td>账号、角色、个人形象</td><td><code>username_enc</code>+<code>username_bidx</code>（唯一）、<code>nickname_enc</code>+<code>nickname_bidx</code>（唯一）、<code>email_enc</code>+<code>email_bidx</code>（唯一）、<code>password_hash</code>、<code>role</code>（<code>guest</code>/<code>member</code>/<code>contributor</code>/<code>admin</code>/<code>owner</code>）、<code>totp_secret_enc</code>、<code>avatar_att_id</code>/<code>site_bg_att_id</code>/<code>profile_bg_att_id</code>（→ <code>attachments.id</code>）、<code>is_active</code>、<code>must_change_password</code>、<code>is_official</code></td></tr>
         <tr><td><code>meta</code></td><td>键值元数据</td><td><code>key</code> 主键；<code>enc_check</code> 保存 <code>DATA_ENC_KEY</code> 加密指纹，启动自检用；<code>register_intro</code> 存注册说明页正文（公开 Markdown 文案，明文）</td></tr>
-        <tr><td><code>boards</code></td><td>版块</td><td><code>name</code> 唯一、<code>slug</code> 唯一、<code>sort_order</code>、<code>min_role</code>（版块最低访问角色：member / contributor / admin / owner，默认 member，低于门槛的用户看不到本版）；<code>topic_count</code> 为实时查询属性</td></tr>
+        <tr><td><code>boards</code></td><td>版块</td><td><code>name</code> 唯一、<code>slug</code> 唯一、<code>sort_order</code>、<code>min_role</code>（版块最低访问角色：member / contributor / admin / owner，默认 member，低于门槛的用户看不到本版；后台下拉由 <code>ROLE_RANK</code> 生成，也含 guest，但访客除个人设置外一律 403，实际用不到）；<code>topic_count</code> 为实时查询属性</td></tr>
         <tr><td><code>topics</code></td><td>主题（正文即 1 楼）</td><td><code>board_id</code>、<code>author_id</code>、<code>title_enc</code>、<code>content_enc</code>、<code>reply_count</code>、<code>is_pinned</code>/<code>is_digest</code>/<code>is_deleted</code>、<code>license</code>（帖子协议，NULL=跟随站点默认，见 <code>LICENSE_OPTIONS</code>）、<code>visibility</code>（public/private/allow/deny，默认 public）、<code>last_reply_at</code>；<code>idx_topics_list</code>、<code>idx_topics_author_time</code></td></tr>
         <tr><td><code>topic_visibility_users</code></td><td>主题可见性名单（指定可见 / 对部分人隐藏）</td><td><code>topic_id</code>、<code>user_id</code>、<code>kind</code>（allow/deny）；<code>ux_topic_visibility_user</code>（<code>topic_id, user_id</code> 唯一）、<code>idx_topic_visibility_topic</code>（<code>topic_id, kind</code>）</td></tr>
         <tr><td><code>posts</code></td><td>回复楼层</td><td><code>topic_id</code>+<code>floor</code> 唯一（<code>ux_posts_topic_floor</code>）、<code>author_id</code>、<code>content_enc</code>、<code>is_deleted</code>；<code>idx_posts_topic</code>、<code>idx_posts_author_time</code></td></tr>
@@ -63,6 +63,7 @@
         <tr><td><code>favorites</code></td><td>收藏</td><td><code>(user_id, topic_id)</code> 复合主键</td></tr>
         <tr><td><code>drafts</code></td><td>草稿（仅本人可见）</td><td><code>user_id</code>、<code>board_id</code>、<code>title_enc</code>、<code>content_enc</code>、<code>updated_at</code>；<code>idx_drafts_user</code></td></tr>
         <tr><td><code>attachments</code></td><td>附件元数据（文件本体加密存盘）</td><td><code>uploader_id</code>、<code>topic_id</code>、<code>orig_name_enc</code>、<code>stored_name</code>（随机名，唯一）、<code>mime</code>、<code>size</code>、<code>kind</code>（image/file/avatar/site_bg/profile_bg）</td></tr>
+        <tr><td><code>attachment_topics</code></td><td>附件 → 主题引用（下载鉴权用）</td><td><code>(attachment_id, topic_id)</code> 复合主键，各为 <code>attachments.id</code> / <code>topics.id</code> 外键；保存 / 编辑主题与回复时由 <code>forum._sync_attachment_topics()</code> 按正文 <code>/attachment/&lt;id&gt;</code> 重建，<code>/attachment/&lt;aid&gt;</code> 要求当前用户至少能看到其中一篇未删除的引用主题</td></tr>
         <tr><td><code>code_cards</code></td><td>代码卡片（沙箱展示）</td><td><code>author_id</code>、<code>topic_id</code>、可空 <code>post_id</code>（NULL=挂在首楼）、<code>html_enc</code>/<code>css_enc</code>/<code>js_enc</code>、<code>is_disabled</code>；<code>idx_codecards_topic</code></td></tr>
         <tr><td><code>reports</code></td><td>举报（永久保留，无删除接口）</td><td><code>reporter_id</code>、<code>target_type</code>（topic/post）、<code>target_id</code>（逻辑外键）、<code>reason</code>、<code>detail_enc</code>、<code>status</code>、<code>handled_by</code>、<code>handle_note_enc</code>；<code>idx_reports_status</code>、<code>idx_reports_target</code></td></tr>
         <tr><td><code>notifications</code></td><td>站内通知</td><td><code>user_id</code>、<code>actor_id</code>、<code>kind</code>（mention/report）、<code>topic_id</code>/<code>post_id</code>/<code>report_id</code>、<code>is_read</code>；<code>ux_notify_user_post</code>、<code>ux_notify_user_report</code>、<code>idx_notify_user</code></td></tr>
@@ -110,7 +111,7 @@
     <p><strong>卡片去重：</strong>主题页会汇总主题正文与当前页每条回复中的 <code>inline_card_ids()</code>（即所有 <code>[[card:N]]</code> 的 N），查询卡片列表时跳过这些 id；因此正文内嵌过的卡片不会在主题底部重复展示，未内嵌的卡片仍按原有位置展示。</p>
 
     <h2 id="pages">页面路由</h2>
-    <p>全部为服务端渲染页面。登录墙是"默认拒绝"：除 <code>OPEN_ENDPOINTS</code>（<code>login</code>、<code>login_2fa</code>、<code>activate</code>、<code>forgot</code>、<code>reset</code>、<code>register</code>、<code>about</code>、<code>static</code>）外，其余路由都要求已登录且账号可用；其中 <code>/about</code> 对未登录访客 302 跳转到公开文档站，并不渲染站内页面。</p>
+    <p>全部为服务端渲染页面。登录墙是"默认拒绝"：除 <code>OPEN_ENDPOINTS</code>（<code>login</code>、<code>login_2fa</code>、<code>activate</code>、<code>forgot</code>、<code>reset</code>、<code>register</code>、<code>about</code>、<code>static</code>）外，其余路由都要求已登录且账号可用；其中 <code>/about</code> 对未登录访客 302 跳转到公开文档站，并不渲染站内页面。登录成功后还要过访客白名单 <code>GUEST_ALLOWED = {auth.profile, auth.change_password, auth.setup_2fa, auth.delete_account, auth.logout, static}</code>：<code>current_user.is_guest</code> 且端点不在集合内时直接 <code>abort(403)</code>。</p>
     <table>
       <thead><tr><th>路径</th><th>方法</th><th>说明</th><th>权限</th></tr></thead>
       <tbody>
@@ -133,20 +134,22 @@
         <tr><td><code>/user/&lt;uid&gt;</code></td><td>GET</td><td>个人主页：近期主题与回复</td><td>登录</td></tr>
         <tr><td><code>/about</code></td><td>GET</td><td>使用指南（渲染 <code>docs/使用指南.md</code>）；<strong>未登录 302 跳转到公开文档站</strong> <code>DOCS_URL</code>（默认 <code>https://docs90.sadscn.com</code>）</td><td>公开（未登录 302）</td></tr>
         <tr><td><code>/sandbox/&lt;cid&gt;</code></td><td>GET</td><td>代码卡片沙箱（CSP + iframe）</td><td>登录</td></tr>
-        <tr><td><code>/attachment/&lt;aid&gt;</code></td><td>GET</td><td>鉴权后解密输出附件，带 <code>nosniff</code>；<code>kind=file</code> 按下载返回（<code>Content-Disposition: attachment</code>），其余内联；<strong>防盗链</strong>：Referer 缺失或主机名与 <code>request.host</code> 不一致一律 404</td><td>登录；附件所属主题需对当前用户可见</td></tr>
+        <tr><td><code>/attachment/&lt;aid&gt;</code></td><td>GET</td><td>鉴权后解密输出附件，带 <code>nosniff</code>；<code>kind=file</code> 按下载返回（<code>Content-Disposition: attachment</code>），其余内联；<strong>防盗链</strong>：Referer 缺失或主机名与 <code>request.host</code> 不一致一律 404；若 <code>attachment_topics</code> 里有该附件的引用，还要求当前用户至少能看到一个未删除的引用主题，否则 404</td><td>登录（访客 403）；被引用附件需能看到至少一个引用主题</td></tr>
         <tr><td><code>/login</code></td><td>GET/POST</td><td>账号密码登录，失败限速</td><td>公开</td></tr>
         <tr><td><code>/login/2fa</code></td><td>GET/POST</td><td>动态码 / 恢复码登录（半登录会话）</td><td>公开</td></tr>
-        <tr><td><code>/register</code></td><td>GET/POST</td><td>注册说明页：站主可编辑的 Markdown 开号说明 + 邮箱框；邮箱框按账号状态发激活 / 重置邮件（同一 IP 每小时 5 次），不创建账号</td><td>公开（已登录访问 404）</td></tr>
+        <tr><td><code>/register</code></td><td>GET/POST</td><td>注册说明页 + <strong>自助注册</strong>：站主可编辑的 Markdown 说明；邮箱框在邮箱不存在时创建 <code>role="guest"</code> 账号（用户名由邮箱本地部分生成）并发 48 小时激活邮件，已存在账号则按状态发激活 / 重置邮件（已存在账号的发信分支同一 IP 每小时 5 次）</td><td>公开（已登录访问 404）</td></tr>
         <tr><td><code>/logout</code></td><td>GET</td><td>清空会话并退出</td><td>登录</td></tr>
-        <tr><td><code>/activate/&lt;token&gt;</code></td><td>GET/POST</td><td>邮件激活并设置密码</td><td>公开（凭令牌）</td></tr>
+        <tr><td><code>/activate/&lt;token&gt;</code></td><td>GET/POST</td><td>邮件激活并设置密码；成功后 <code>login_user()</code> 自动登录为访客并 302 到 <code>/settings/profile</code></td><td>公开（凭令牌）</td></tr>
         <tr><td><code>/forgot</code></td><td>GET/POST</td><td>申请密码重置邮件</td><td>公开</td></tr>
         <tr><td><code>/reset/&lt;token&gt;</code></td><td>GET/POST</td><td>用重置令牌设置新密码</td><td>公开（凭令牌）</td></tr>
         <tr><td><code>/settings/password</code></td><td>GET/POST</td><td>修改密码（首登强制）</td><td>登录</td></tr>
         <tr><td><code>/settings/name</code></td><td>GET/POST</td><td>用户名 / 昵称改名（额度与密码校验）</td><td>登录</td></tr>
         <tr><td><code>/settings/2fa</code></td><td>GET/POST</td><td>绑定 / 重新绑定 TOTP（非管理岗提交返回 403）</td><td>登录（仅管理岗）</td></tr>
         <tr><td><code>/settings/profile</code></td><td>GET/POST</td><td>个人设置：头像、背景、头衔颜色</td><td>登录</td></tr>
+        <tr><td><code>/settings/delete</code></td><td>GET/POST</td><td>注销自己的账号（软删除，内容保留）</td><td>登录（站主 / 官方号 403）</td></tr>
       </tbody>
     </table>
+    <p><strong>访客（guest，rank 0）</strong>是本轮新增角色：自助注册后的默认身份，只能访问 <code>/settings/profile</code>、<code>/settings/password</code>、<code>/settings/2fa</code>、<code>/settings/delete</code>、<code>/logout</code> 与 <code>static</code>，访问其它页面一律 <strong>403</strong>；站主在后台把角色改为 <code>member</code> 即完成开通。</p>
     <h2 id="api">JSON 接口</h2>
     <p>蓝图前缀 <code>/api</code>。未登录同样被登录墙拦到 <code>/login</code>；出错时若路径以 <code>/api/</code> 开头，返回 <code>{"error": ..., "message": ...}</code> 与对应状态码。</p>
     <table>
@@ -203,7 +206,7 @@ hot = (Topic.reply_count * 3)
         <tr><td><code>/admin/users/&lt;uid&gt;/ban</code></td><td>POST</td><td>封禁账号（站主账号不可封）</td><td>站主</td></tr>
         <tr><td><code>/admin/users/&lt;uid&gt;/unban</code></td><td>POST</td><td>解封账号</td><td>站主</td></tr>
         <tr><td><code>/admin/users/&lt;uid&gt;/reset</code></td><td>POST</td><td>重置密码为临时密码（首登强制改密）</td><td>站主</td></tr>
-        <tr><td><code>/admin/users/&lt;uid&gt;/role</code></td><td>POST</td><td>修改角色（不能操作站主）</td><td>站主</td></tr>
+        <tr><td><code>/admin/users/&lt;uid&gt;/role</code></td><td>POST</td><td>修改角色（下拉含「访客 / 会员 / 贡献者 / 管理员」，不能操作站主）；把访客改为「会员」即完成开通</td><td>站主</td></tr>
         <tr><td><code>/admin/users/&lt;uid&gt;/title</code></td><td>POST</td><td>设置头衔与颜色（蓝色系仅管理岗）</td><td>站主</td></tr>
         <tr><td><code>/admin/users/&lt;uid&gt;/2fa/reset</code></td><td>POST</td><td>重置他人 2FA 绑定（站主 2FA 只能本人改）</td><td>站主</td></tr>
         <tr><td><code>/admin/register</code></td><td>GET/POST</td><td>编辑注册页说明正文（Markdown，留空回落到默认说明）</td><td>站主</td></tr>
@@ -218,7 +221,8 @@ hot = (Topic.reply_count * 3)
         <tr><td><code>LOGIN_MAX_FAILURES</code> / <code>LOGIN_LOCK_SECONDS</code></td><td>5 / 600</td><td><code>app/config.py</code>；600 秒滚动窗口内失败 5 次即锁定（窗口常量 <code>LOGIN_WINDOW</code> 在 <code>app/helpers.py</code>）</td></tr>
         <tr><td><code>TOTP_MAX_FAILURES</code> / <code>TOTP_LOCK_SECONDS</code></td><td>5 / 600</td><td><code>app/config.py</code>；动态码失败上限与锁定窗口（<code>TOTP_WINDOW</code> 在 <code>app/helpers.py</code>）</td></tr>
         <tr><td><code>REPORT_DAILY_LIMIT</code></td><td>10</td><td><code>app/config.py</code>；每人每日举报上限（按 UTC 零点切日）</td></tr>
-        <tr><td><code>ROLE_RANK</code> / <code>ROLE_LABELS</code></td><td>member 1 / contributor 2 / admin 3 / owner 4；会员 / 贡献者 / 管理员 / 站主</td><td><code>app/models.py</code>；角色等级，版块门槛、头衔、背景、2FA 等判定都基于它</td></tr>
+        <tr><td><code>ROLE_RANK</code> / <code>ROLE_LABELS</code></td><td>guest 0 / member 1 / contributor 2 / admin 3 / owner 4；访客 / 会员 / 贡献者 / 管理员 / 站主</td><td><code>app/models.py</code>；角色等级，版块门槛、头衔、背景、2FA 等判定都基于它；<code>guest</code> 是自助注册后的默认角色</td></tr>
+        <tr><td><code>GUEST_ALLOWED</code></td><td><code>auth.profile</code>、<code>auth.change_password</code>、<code>auth.setup_2fa</code>、<code>auth.delete_account</code>、<code>auth.logout</code>、<code>static</code></td><td><code>app/__init__.py</code>；访客白名单。登录墙里 <code>current_user.is_guest</code> 且端点不在集合内时 <code>abort(403)</code>（不是 404）</td></tr>
         <tr><td><code>VISIBILITY_OPTIONS</code></td><td>public 公开 / private 私密 / allow 指定可见 / deny 对部分人隐藏</td><td><code>app/models.py</code>；帖子可见性选项，默认 <code>public</code>，表单与徽标共用</td></tr>
         <tr><td><code>MAX_VISIBILITY_USERS</code></td><td>20</td><td><code>app/models.py</code>；「指定可见 / 对部分人隐藏」名单人数上限（allow 与 deny 各一处，各自 ≤20）</td></tr>
         <tr><td><code>LICENSE_OPTIONS</code> / <code>LICENSE_LINKS</code></td><td>默认跟随站点（CC BY-NC-SA 4.0）、<code>cc0</code> CC0 1.0、<code>cc-by</code>、<code>cc-by-sa</code>、<code>cc-by-nc-sa</code>、<code>cc-by-nc-nd</code>、保留所有权利</td><td><code>app/models.py</code>；每帖协议选项与 CC 官方链接；<code>license</code> 为空表示跟随页脚站点声明</td></tr>
@@ -240,7 +244,7 @@ hot = (Topic.reply_count * 3)
         <tr><td>热度权重</td><td>回复 ×3 / 主题点赞 ×4 / 精华 +25</td><td><code>app/forum.py::_hot_order()</code>；首页与版块 <code>?sort=hot</code> 的排序依据；<code>is_pinned</code> 永远最高优先级，同分按 <code>last_reply_at</code> 兜底</td></tr>
         <tr><td>头像输出尺寸</td><td>256 × 256</td><td><code>app/api.py</code>；带 <code>cropped=1</code>（前端已裁剪）时只等比缩放到 256 内并用白底补方，未裁剪时才居中裁成 256×256，统一转 JPEG 加密落盘</td></tr>
         <tr><td>代码卡片频率</td><td>5 次 / 60 秒</td><td><code>app/api.py</code>；单进程内存滑动窗口</td></tr>
-        <tr><td>注册页邮件限速</td><td>5 次 / 3600 秒</td><td><code>app/auth.py</code>；同一 IP 每小时最多提交 5 次（<code>helpers.limiter</code> 单进程内存滑动窗口）</td></tr>
+        <tr><td>注册页邮件限速</td><td>5 次 / 3600 秒</td><td><code>app/auth.py</code>；同一 IP 每小时最多提交 5 次，只约束“账号已存在、走发信分支”的提交（<code>helpers.limiter</code> 单进程内存滑动窗口）</td></tr>
         <tr><td>搜索扫描上限</td><td>5000 条 / 100 主题</td><td><code>app/forum.py</code>；解密扫描范围与命中上限</td></tr>
       </tbody>
     </table>
@@ -258,7 +262,7 @@ hot = (Topic.reply_count * 3)
         <tr><td><code>login.html</code> / <code>login_2fa.html</code></td><td>账号密码登录 / 动态码与恢复码登录、锁定提示</td></tr>
         <tr><td><code>change_password.html</code> / <code>set_password.html</code></td><td>首登强制改密 / 激活与重置密码（共用模板）</td></tr>
         <tr><td><code>forgot.html</code> / <code>setup_2fa.html</code> / <code>recovery_codes.html</code></td><td>找回密码申请 / 绑定或重绑 TOTP / 一次性恢复码展示</td></tr>
-        <tr><td><code>register.html</code> / <code>admin_register.html</code></td><td>公开注册说明页（Markdown 说明 + 邮箱框）/ 站主编辑说明</td></tr>
+        <tr><td><code>register.html</code> / <code>admin_register.html</code></td><td>公开注册说明页（Markdown 说明 + 自助注册邮箱框，提交即建访客账号并发激活邮件）/ 站主编辑说明</td></tr>
         <tr><td><code>settings_profile.html</code> / <code>settings_name.html</code></td><td>头像背景头衔设置 / 用户名与昵称修改</td></tr>
         <tr><td><code>error.html</code></td><td>错误页：400 / 403 / 404 / 413 / 429 / 500</td></tr>
         <tr><td><code>admin.html</code> / <code>admin_reports.html</code></td><td>后台首页 / 举报处理</td></tr>
@@ -276,7 +280,7 @@ hot = (Topic.reply_count * 3)
         <tr><td><code>bootstrap.py</code></td><td>可选：把本地 <code>.deps/</code> 加入 <code>sys.path</code>，目录不存在时无副作用</td></tr>
         <tr><td><code>rotate_keys.py</code></td><td>密钥轮换：全量重加密 + 盲索引重建 + 上传文件重加密</td></tr>
         <tr><td><code>reset_2fa.py</code></td><td>站主 2FA 应急重置，操作写入 <code>audit.log</code></td></tr>
-        <tr><td><code>verify.py</code> / <code>verify_ops.py</code></td><td>端到端验收（320 项，独立 <code>verify-out/</code>）/ 运维验收（10 项）</td></tr>
+        <tr><td><code>verify.py</code> / <code>verify_ops.py</code></td><td>端到端验收（332 项，独立 <code>verify-out/</code>）/ 运维验收（10 项）</td></tr>
       </tbody>
     </table>
     <h2 id="errors">错误页与状态码</h2>
@@ -285,8 +289,8 @@ hot = (Topic.reply_count * 3)
       <thead><tr><th>状态码</th><th>触发条件</th></tr></thead>
       <tbody>
         <tr><td>400 请求无效</td><td>表单或 JSON 校验失败：举报参数非法、上传用途非法、图片 / 头像 / 背景用途的扩展名不符（<code>purpose=file</code> 不限扩展名）、代码卡片内容为空、请求体不是 JSON 对象</td></tr>
-        <tr><td>403 没有权限</td><td>非作者编辑或删除内容、非管理岗绑定 2FA、站主账号写保护（对站主被封禁 / 降级 / 重置 2FA 等）、对官方号执行封禁 / 降级 / 重置 / 设限等管理动作</td></tr>
-        <tr><td>404 页面不存在</td><td>主题 / 回复 / 附件 / 卡片 / 用户不存在，内容已软删除，代码卡片已下架，指南 Markdown 缺失，已登录用户访问 <code>/register</code>；角色低于版块 <code>min_role</code>、主题可见性不满足（私密 / 在 deny 名单 / 不在 allow 名单）；<strong>非管理岗访问后台</strong>、非站主进入账号管理；附件所属主题不可见或已删除、附件 Referer 缺失或来自外站</td></tr>
+        <tr><td>403 没有权限</td><td><strong>访客（guest）访问 <code>GUEST_ALLOWED</code> 之外的任何端点</strong>；非作者编辑或删除内容、非管理岗绑定 2FA、站主账号写保护（对站主被封禁 / 降级 / 重置 2FA 等）、对官方号执行封禁 / 降级 / 重置 / 设限等管理动作</td></tr>
+        <tr><td>404 页面不存在</td><td>主题 / 回复 / 附件 / 卡片 / 用户不存在，内容已软删除，代码卡片已下架，指南 Markdown 缺失，已登录用户访问 <code>/register</code>；角色低于版块 <code>min_role</code>、主题可见性不满足（私密 / 在 deny 名单 / 不在 allow 名单）；<strong>非管理岗访问后台</strong>、非站主进入账号管理；附件被主题引用但用户看不到任何一个引用主题（或引用主题已删除）、附件 Referer 缺失或来自外站</td></tr>
         <tr><td>413 文件过大</td><td>请求体超过 22MB，或上传超过用途上限（图片 5MB、文件 20MB、头像 2MB），或代码卡片超过 50KB</td></tr>
         <tr><td>429 操作过于频繁</td><td>登录锁定、动态码锁定、代码卡片 5 次/分钟、举报超过每日 10 次、注册说明页同一 IP 每小时超过 5 次</td></tr>
         <tr><td>500 服务器错误</td><td>未捕获异常；附件解密失败（密钥不匹配 <code>InvalidTag</code>）也归入此页并记 <code>attachment_decrypt_failed</code></td></tr>

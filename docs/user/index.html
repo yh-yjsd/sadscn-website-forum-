@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>用户文档 · 豆浆论坛文档</title>
-<meta name="description" content="豆浆论坛用户文档：面向普通会员的登录激活、界面导览、浏览搜索、发帖回帖、图片、通知、个人设置、发帖限额与举报说明。">
+<meta name="description" content="豆浆论坛用户文档：面向普通用户的自助注册与访客开通、激活登录、界面导览、浏览搜索、发帖回帖、图片、通知、个人设置、发帖限额与举报说明。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -27,11 +27,11 @@
   <section class="hero">
     <h1>用户文档</h1>
     <p class="lead">
-      写给刚拿到账号的会员：怎么登录、怎么逛、怎么发帖、图片怎么裁、谁能看到你的帖子、额度用完了怎么办。
+      写给刚注册或刚拿到账号的用户：怎么注册、怎么登录、怎么逛、怎么发帖、图片怎么裁、谁能看到你的帖子、额度用完了怎么办。
       这里只讲操作与体验，部署和实现细节在 <a href="../dev/index.html">开发者文档</a>。
     </p>
     <div class="badges">
-      <span class="badge">登录 / 激活 / 2FA</span>
+      <span class="badge">注册 / 激活 / 2FA</span>
       <span class="badge">浏览与搜索</span>
       <span class="badge">发帖与 Markdown</span>
       <span class="badge accent">可见性与协议</span>
@@ -49,20 +49,20 @@
     <a class="card" href="./guide.html">
       <div class="kicker">User guide</div>
       <h3>使用指南</h3>
-      <p>第一次登录、改密与 2FA、界面导览、版块与帖子可见性、发帖与回帖、Markdown、图片裁剪与对齐、代码卡片、@提及、收藏草稿、个人设置、改名、发帖限额、举报与隐私建议。</p>
+      <p>自助注册与访客开通、第一次登录、改密与 2FA、界面导览、版块与帖子可见性、发帖与回帖、Markdown、图片裁剪与对齐、代码卡片、@提及、收藏草稿、个人设置、改名、发帖限额、举报与隐私建议。</p>
     </a>
     <a class="card" href="./faq.html">
       <div class="kicker">FAQ</div>
       <h3>常见问题</h3>
-      <p>没有注册按钮、收不到激活邮件、忘记密码、动态码错误、看不到版块或帖子、上传失败、图片不居中、代码卡片空白、额度已用完等常见现象与处理办法。</p>
+      <p>怎么注册、注册后为什么什么都打不开（访客 403）、收不到激活邮件、忘记密码、动态码错误、看不到版块或帖子、上传失败、图片不居中、代码卡片空白、额度已用完等常见现象与处理办法。</p>
     </a>
   </div>
 
   <h2>第一次来？照着做</h2>
   <ol>
-    <li><strong>拿到账号</strong>：账号由站主 / 管理员开通，不开放自助注册。开号前可以先看登录页的「注册说明」（<code>/register</code>），它不登录也能打开；页面上的邮箱框只用来重发激活邮件或重置密码，不会创建账号。</li>
-    <li><strong>激活并登录</strong>：配了邮件服务就点激活邮件里的链接自己设密码；没配就由站主线下给临时密码，登录后立刻改密。</li>
-    <li><strong>完成首次登录必做</strong>：改密码 → 绑定两步验证（2FA）→ 抄下 10 个一次性恢复码。</li>
+    <li><strong>注册账号</strong>：打开登录页的「注册说明」（<code>/register</code>，不登录也能进），在邮箱框里填自己的邮箱提交，系统会创建一个<strong>访客</strong>账号并发激活邮件（48 小时内有效）。也可以联系站主手动开号。</li>
+    <li><strong>激活并登录</strong>：点激活邮件里的链接设置密码，账号即激活并<strong>自动登录为访客</strong>、进入个人设置页；之后需要<strong>等站主在后台把你改为「会员」</strong>，才能正常浏览和发帖。配了邮件服务就自己激活，没配就由站主线下给临时密码，登录后立刻改密。</li>
+    <li><strong>完成首次登录必做</strong>：绑定两步验证（2FA）→ 抄下 10 个一次性恢复码（自助注册时已设过密码，可跳过改密）。</li>
     <li><strong>开始逛</strong>：首页看版块与最新主题；顶栏有搜索、收藏、草稿、指南；被 @ 或举报有结果时铃铛会出现未读角标。</li>
   </ol>
 
@@ -70,8 +70,8 @@
   <div class="grid">
     <a class="card" href="./guide.html#first">
       <div class="kicker">账号</div>
-      <h3>登录、激活与 2FA</h3>
-      <p>注册说明页、首次登录必做、日常登录、忘记密码、恢复码。</p>
+      <h3>注册、激活与 2FA</h3>
+      <p>自助注册与访客开通、激活后自动登录、首次登录必做、日常登录、忘记密码、恢复码。</p>
     </a>
     <a class="card" href="./guide.html#ui">
       <div class="kicker">界面</div>

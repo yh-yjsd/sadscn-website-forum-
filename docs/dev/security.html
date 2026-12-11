@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>安全模型 · 豆浆论坛开发者文档</title>
-<meta name="description" content="豆浆论坛安全模型：威胁模型、三把密钥、加密边界、会话与 Cookie、CSRF、限速、2FA 与恢复码、上传与附件校验、XSS/CSP、服务端鉴权落点、日志规范、已知取舍、加固清单与事故响应。">
+<meta name="description" content="豆浆论坛安全模型：威胁模型、三把密钥、加密边界、会话与 Cookie、CSRF、限速、2FA 与恢复码、自助注册与访客 403、上传与附件引用主题鉴权、XSS/CSP、服务端鉴权落点、日志规范、已知取舍、加固清单与事故响应。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -50,8 +50,8 @@
 <tr><td>账号被盗</td><td>撞库、钓鱼、弱密码</td><td>登录 5 次/10 分钟限速；Cookie HttpOnly/SameSite/Secure；管理岗强制 TOTP；封禁即时失效</td><td>密码策略只有长度 8~128；无异地登录提醒；remember 会话 7 天</td></tr>
 <tr><td>XSS</td><td>帖子 Markdown、昵称、代码卡片</td><td>Jinja2 转义 + bleach 白名单 + @提及后处理；卡片 iframe sandbox + 严格 CSP</td><td>主站页面无全局 CSP；白名单允许任意外部 <code>http(s)</code> 图片</td></tr>
 <tr><td>暴力破解</td><td>登录、TOTP、发帖、举报</td><td>内存滑动窗口；举报按自然日计数；触发后 429</td><td>单进程内存、重启清零、多进程失效；XFF 误配可绕过</td></tr>
-<tr><td>越权 / IDOR</td><td>改 URL 里的对象 id</td><td>服务端装饰器 + <code>can_modify()</code> + 归属过滤</td><td>附件路由只校验登录，任意登录用户可凭 id 读取</td></tr>
-<tr><td>账号枚举</td><td>登录、找回密码</td><td>统一错误文案；找回密码无论邮箱是否存在都同一提示；邀请制无公开注册</td><td>激活/开号流程仍由站主人工观察</td></tr>
+<tr><td>越权 / IDOR</td><td>改 URL 里的对象 id</td><td>服务端装饰器 + <code>can_modify()</code> + 归属过滤；附件按 <code>attachment_topics</code> 引用主题可见性鉴权；访客白名单在登录墙里统一 403</td><td>未被任何主题引用的附件登录即可读；访客若被误改为 member 立即获得会员能力</td></tr>
+<tr><td>账号枚举</td><td>注册、登录、找回密码</td><td>登录统一错误文案；找回密码无论邮箱是否存在都同一提示；自助注册对未知邮箱直接建访客号（公开行为），不额外泄露“该邮箱是否已注册”（已注册时发重置信、未注册时发激活信，都是发信）</td><td>注册页会因邮箱状态给出不同 flash；站主需人工审核访客开通，可发现批量注册</td></tr>
 </tbody></table>
 
 <h2 id="keys">三把密钥：职责与泄露后果</h2>
@@ -132,12 +132,12 @@
 <thead><tr><th>用途 purpose</th><th>扩展名白名单</th><th>大小上限</th><th>落库 kind</th></tr></thead>
 <tbody>
 <tr><td><code>post</code></td><td>jpg jpeg png gif webp</td><td>5 MB</td><td>image</td></tr>
-<tr><td><code>file</code></td><td>pdf zip txt docx xlsx</td><td>20 MB</td><td>file</td></tr>
+<tr><td><code>file</code></td><td><strong>不限扩展名</strong>（含无扩展名、可执行文件）</td><td>20 MB</td><td>file</td></tr>
 <tr><td><code>avatar</code></td><td>jpg jpeg png webp</td><td>2 MB</td><td>avatar（裁 256×256 JPEG q88）</td></tr>
 <tr><td><code>site_bg</code> / <code>profile_bg</code></td><td>jpg jpeg png webp</td><td>5 MB</td><td>背景图</td></tr>
 </tbody></table>
 <ol>
-<li>校验顺序：purpose 白名单 → 文件名必须含扩展名 → 扩展名小写比对 → 非空 → 大小上限 → 图片类用 Pillow <code>Image.open().verify()</code> 验真实格式（伪装扩展名在此被拒）；</li>
+<li>校验顺序：purpose 白名单 → 文件必须非空 → 图片 / 头像 / 背景类必须带白名单扩展名（<code>file</code> 不限扩展名，无扩展名也接受）→ 大小上限 → 图片类用 Pillow <code>Image.open().verify()</code> 验真实格式（伪装扩展名在此被拒）；</li>
 <li>不信任客户端 MIME：图片的 <code>mime</code> 取自 Pillow <code>Image.MIME</code>，文件类按扩展名 <code>mimetypes.guess_type</code>；</li>
 <li>随机名落盘：<code>stored_name = uuid4().hex</code>（无扩展名），内容经 <code>aes_encrypt()</code> 后写入 <code>UPLOAD_DIR</code>，数据库只存元数据与加密原名；</li>
 <li>个人图片必须属于当前用户且 kind 匹配（<code>_owned_attachment()</code>），否则 403；</li>
@@ -145,8 +145,15 @@
 </ol>
 
 <h2 id="attachments">附件输出与鉴权</h2>
-<p><code>/attachment/&lt;aid&gt;</code> 的流程：登录墙 → 查 <code>attachments</code> 行 → 读 <code>UPLOAD_DIR/stored_name</code> → <code>aes_decrypt()</code> → 以 <code>att.mime</code> 输出。<code>image/avatar/site_bg/profile_bg</code> 用 <code>Content-Disposition: inline</code>，<code>kind=file</code> 强制 <code>attachment</code> 下载；两者都带 <code>X-Content-Type-Options: nosniff</code> 与 <code>Cache-Control: private, max-age=600</code>，文件名按 RFC 5987 的 <code>filename*=UTF-8''</code> 编码。</p>
-<div class="warn"><strong>当前实现只校验“已登录”</strong>路由没有作者/管理岗校验，任意登录用户凭递增 id 可读取任意附件；README 路由表写的“作者/管理岗或公开”与代码不一致。若附件需要严格私有，应补 <code>uploader_id</code> / 主题可见性判断（见“已知取舍”）。</div>
+<p><code>/attachment/&lt;aid&gt;</code> 的流程：登录墙（访客 403）→ 查 <code>attachments</code> 行 → <strong>同源 Referer 校验</strong> → <strong>引用主题可见性校验</strong>（<code>attachment_topics</code> 命中时，要求当前用户至少能看到一个未删除的引用主题）→ 读 <code>UPLOAD_DIR/stored_name</code> → <code>aes_decrypt()</code> → 以 <code>att.mime</code> 输出。<code>image/avatar/site_bg/profile_bg</code> 用 <code>Content-Disposition: inline</code>，<code>kind=file</code> 强制 <code>attachment</code> 下载；两者都带 <code>X-Content-Type-Options: nosniff</code> 与 <code>Cache-Control: private, max-age=600</code>，文件名按 RFC 5987 的 <code>filename*=UTF-8''</code> 编码。</p>
+<h3>引用关系从哪来</h3>
+<ul>
+<li><code>app/forum.py::_sync_attachment_topics(topic)</code> 在保存 / 编辑主题与回复时调用：取主题正文 + 该主题当前所有回复正文，用 <code>ATTACH_RE = /attachment/(\d+)</code> 扫出附件 id，先删 <code>attachment_topics</code> 里该主题的旧记录，再按本次扫到的 id 重建；</li>
+<li>下载时若附件被至少一个主题引用，逐个检查引用主题是否存在、未删除、且 <code>_can_view_topic()</code> 通过；只要有一个通过就放行，全部不通过则 <strong>404</strong>（不是 403，避免确认附件 / 主题存在）；</li>
+<li>没有被任何主题引用的附件（头像、背景图、正文删除后残留的引用）不追加主题判断，仍只要求登录 + 同源 Referer；</li>
+<li>引用关系是“当前状态”的物化：编辑帖子删掉附件链接后，保存时会重建记录，下次下载就不再受旧主题限制。</li>
+</ul>
+<div class="warn"><strong>仍有的边界</strong>未被任何主题引用的附件，任意登录用户凭 id 即可读取（配合 Referer 防盗链）；附件 id 递增可枚举，敏感文件应放进主题正文引用，让主题可见性兜底。浏览器本地「另存」无法禁止。</div>
 
 <h2 id="xss">XSS 与 CSP</h2>
 <ul>
@@ -163,6 +170,7 @@
 <thead><tr><th>检查</th><th>位置</th></tr></thead>
 <tbody>
 <tr><td>登录 / 封禁 / 强制改密 / 强制 2FA</td><td><code>app/__init__.py::login_wall</code>（<code>before_request</code>）</td></tr>
+<tr><td>访客（guest）</td><td><code>login_wall</code> 里的 <code>GUEST_ALLOWED</code> 白名单：<code>auth.profile</code>、<code>auth.change_password</code>、<code>auth.setup_2fa</code>、<code>auth.delete_account</code>、<code>auth.logout</code>、<code>static</code>；其它端点 <code>abort(403)</code></td></tr>
 <tr><td>管理岗 / 站主</td><td><code>helpers.admin_required</code>、<code>helpers.owner_required</code>，逐路由装饰</td></tr>
 <tr><td>内容编辑 / 删除</td><td><code>helpers.can_modify()</code>：作者本人或管理岗</td></tr>
 <tr><td>对象归属</td><td>草稿按 <code>user_id</code> 过滤；头像/背景 <code>_owned_attachment()</code>；通知/点赞/收藏按当前用户过滤</td></tr>
@@ -191,7 +199,9 @@
 <tr><td>会话</td><td>签名 Cookie，无服务端吊销</td><td>改密后旧会话仍有效至过期；<code>session_protection=strong</code> 仅按指纹缓解</td></tr>
 <tr><td>恢复码</td><td>10 个一次性</td><td>用尽需管理员或 CLI 重置 2FA</td></tr>
 <tr><td>盲索引</td><td>确定性 HMAC</td><td>密钥 + 库泄露可字典比对；换 <code>BIDX_KEY</code> 可让旧索引失效</td></tr>
-<tr><td>附件读取</td><td>仅登录校验</td><td>任意登录用户可凭 id 读取；如需私有须补归属校验</td></tr>
+<tr><td>附件读取</td><td>被主题引用时按“至少能看到一个引用主题”鉴权，未被引用时仅登录 + Referer</td><td>未被引用的附件任意登录用户可凭 id 读取；id 递增可枚举，敏感文件应放进主题正文</td></tr>
+<tr><td>访客开通</td><td>自助注册自动建 guest 账号，站主手动升级 member</td><td>开通前只能看个人设置；站主需人工审核，批量注册会占用账号列表</td></tr>
+<tr><td>自助注册限速</td><td>仅“邮箱已存在、走发信分支”按 IP 5 次/小时限速；新邮箱建访客号不限速</td><td>可被脚本批量创建 guest 账号（发信仍受 SMTP 配置约束）；建议在 Nginx 对 <code>/register</code> 加 <code>limit_req</code> 或增加验证码</td></tr>
 <tr><td>主站 CSP</td><td>未下发全局 CSP</td><td>靠转义与白名单；可在 Nginx 补响应头</td></tr>
 <tr><td>上传内容</td><td>仅扩展名 / 图片真实格式</td><td><code>file</code> 类不扫描恶意内容</td></tr>
 <tr><td>单机存储</td><td>SQLite 单文件 + WAL</td><td>单写入者；备份必须与密钥分开存放</td></tr>

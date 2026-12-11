@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>架构与实现要点 · 豆浆论坛开发者文档</title>
-<meta name="description" content="豆浆论坛架构详解：应用工厂与蓝图、登录墙与请求流水线、AES-256-GCM 字段加密与 HMAC 盲索引、启动密钥自检与在线轮换、权限模型、列表排序与热度、主题点赞、附件上传与输出、名称体系、发帖限额、Markdown 白名单、代码卡片沙箱、解密搜索与 SQLite 轻量迁移。">
+<meta name="description" content="豆浆论坛架构详解：应用工厂与蓝图、登录墙与请求流水线、自助注册与访客 403、AES-256-GCM 字段加密与 HMAC 盲索引、启动密钥自检与在线轮换、权限模型、列表排序与热度、主题点赞、附件上传与引用主题鉴权、名称体系、发帖限额、Markdown 白名单、代码卡片沙箱、解密搜索与 SQLite 轻量迁移。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -33,7 +33,7 @@
 <nav class="toc">
   <strong>本页目录</strong>
   <ol>
-    <li><a href="#pipeline">请求流水线与登录墙</a> · <a href="#register">注册说明页与邮件分支</a> · <a href="#factory">应用工厂与蓝图</a> · <a href="#encryption">字段级加密</a></li>
+    <li><a href="#pipeline">请求流水线与登录墙</a> · <a href="#register">自助注册与邮件分支</a> · <a href="#factory">应用工厂与蓝图</a> · <a href="#encryption">字段级加密</a></li>
     <li><a href="#bidx">HMAC 盲索引</a> · <a href="#keycheck">启动密钥自检</a> · <a href="#rotation">密钥轮换</a></li>
     <li><a href="#permissions">权限模型</a> · <a href="#ranking">列表排序与热度</a> · <a href="#access">访问控制判定顺序与附件输出</a> · <a href="#names">名称体系</a> · <a href="#limits">发帖限额</a></li>
     <li><a href="#render">内容渲染与 XSS</a> · <a href="#sandbox">代码卡片沙箱</a></li>
@@ -47,8 +47,9 @@
                    ├─ 未登录：跳 /login?next=…（半登录 2FA 会话只放行 /login/2fa）
                    ├─ 已封禁：清会话并退出，回登录页
                    ├─ 需改密：只放行改密页
-                   └─ 管理岗未绑 TOTP：只放行绑定页</code></pre>
-<p>登录墙写在 <code>app/__init__.py::_register_hooks</code>，是“默认拒绝”的白名单：<code>OPEN_ENDPOINTS</code> 只含 <code>auth.login</code>、<code>auth.login_2fa</code>、<code>auth.activate</code>、<code>auth.forgot</code>、<code>auth.reset</code>、<code>auth.register</code>、<code>forum.about</code> 与 <code>static</code>；其余端点一律要求 <code>current_user.is_authenticated</code> 且账号 <code>is_active</code>。其中 <code>/about</code> 虽在白名单内，但视图本身对未登录访客直接 <code>redirect(DOCS_URL, 302)</code> 到公开文档站（默认 <code>https://docs90.sadscn.com</code>），只有已登录用户才渲染使用指南，既不做登录跳转、也不暴露站内页面。</p>
+                   ├─ 管理岗未绑 TOTP：只放行绑定页
+                   └─ 访客（guest）：GUEST_ALLOWED 之外一律 abort(403)</code></pre>
+<p>登录墙写在 <code>app/__init__.py::_register_hooks</code>，是“默认拒绝”的白名单：<code>OPEN_ENDPOINTS</code> 只含 <code>auth.login</code>、<code>auth.login_2fa</code>、<code>auth.activate</code>、<code>auth.forgot</code>、<code>auth.reset</code>、<code>auth.register</code>、<code>forum.about</code> 与 <code>static</code>；其余端点一律要求 <code>current_user.is_authenticated</code> 且账号 <code>is_active</code>。其中 <code>/about</code> 虽在白名单内，但视图本身对未登录访客直接 <code>redirect(DOCS_URL, 302)</code> 到公开文档站（默认 <code>https://docs90.sadscn.com</code>），只有已登录用户才渲染使用指南，既不做登录跳转、也不暴露站内页面。登录成功后还有一道访客闸门：<code>current_user.is_guest</code> 且端点不在 <code>GUEST_ALLOWED</code>（<code>auth.profile</code>、<code>auth.change_password</code>、<code>auth.setup_2fa</code>、<code>auth.delete_account</code>、<code>auth.logout</code>、<code>static</code>）时直接 <code>abort(403)</code>——访客是“已注册未开通”的公开状态，用 403 明示没有权限，和后台越权的 404 语义不同。</p>
 <ul>
 <li>每个受保护请求都重查 <code>is_active</code>，封禁后既有会话在下一次请求即被 <code>logout_user()</code> + <code>session.clear()</code> 踢出；</li>
 <li>强制改密与强制绑定 2FA 通过 <code>ALWAYS_ALLOWED</code>（<code>auth.logout</code>、<code>static</code>）+ 目标端点本身放行，其余全部重定向到对应页面；</li>
@@ -57,14 +58,16 @@
 <li>全局上限 <code>MAX_CONTENT_LENGTH=22&nbsp;MB</code>，会话永久有效期 7 天，<code>session_protection="strong"</code>。</li>
 </ul>
 
-<h2 id="register">注册说明页与邮件分支</h2>
-<p><code>/register</code> 是登录墙之外唯一的“说明型”公开页：端点 <code>auth.register</code> 列入 <code>OPEN_ENDPOINTS</code>，未登录可访问；已登录用户进入视图后会被直接 <code>abort(404)</code>，避免站内出现二次注册入口。模板 <code>register.html</code> 把说明正文交给 <code>|markdown</code> 渲染，下方是一个只发信、不建账号的邮箱框。</p>
+<h2 id="register">自助注册与邮件分支</h2>
+<p><code>/register</code> 是登录墙之外的公开页：端点 <code>auth.register</code> 列入 <code>OPEN_ENDPOINTS</code>，未登录可访问；已登录用户进入视图后会被直接 <code>abort(404)</code>，避免站内出现二次注册入口。模板 <code>register.html</code> 把说明正文交给 <code>|markdown</code> 渲染，下方邮箱框现在是<strong>自助注册入口</strong>：邮箱不存在时直接创建 <code>role="guest"</code> 的访客账号，而不是只发信。</p>
 <ul>
 <li><strong>说明正文存 meta</strong>：站主在「后台 → 注册页说明」（<code>/admin/register</code>）编辑 Markdown，写入 <code>meta(key="register_intro")</code>，最长 8000 字；没有记录或内容为空时回落到 <code>auth.DEFAULT_REGISTER_INTRO</code>，默认文案只需在代码里维护一份。</li>
-<li><strong>三种邮件分支</strong>：提交邮箱后先校验格式并查账号，然后按状态分流——账号未激活（或还没有密码哈希）签发 48 小时有效的激活令牌并发送激活邮件；账号已激活签发 30 分钟有效的重置令牌并发送重置密码邮件；站点未配置 SMTP 时直接提示线下联系站主，既不签发令牌也不动 <code>email_tokens</code>。邮箱不存在与格式错误分别给出不同提示。</li>
-<li><strong>令牌与限速</strong>：两种令牌都复用 <code>email_tokens</code>（只存 SHA-256、一次性、签发时作废同类旧令牌），链接分别指向 <code>/activate/&lt;token&gt;</code> 与 <code>/reset/&lt;token&gt;</code>；邮箱提交按 <code>register:&lt;client_ip&gt;</code> 做 5 次 / 3600 秒的单进程内存滑动窗口限速，超限提示稍后再试。</li>
+<li><strong>建访客号</strong>：邮箱不存在时调用 <code>auth._guest_username()</code> 由邮箱 <code>@</code> 前部分生成用户名（清洗成小写字母 / 数字 / 连字符，重名加随机后缀），创建 <code>role="guest"</code>、<code>is_active=False</code>、<code>must_change_password=False</code> 的账号，再签发 48 小时有效的激活令牌并发激活邮件；已存在但未激活的账号只重发激活邮件，不重复建号。</li>
+<li><strong>邮件分支</strong>：格式不合法直接提示；已激活账号签发 30 分钟有效的重置令牌并发送重置密码邮件；站点未配置 SMTP 时，已有账号提示直接联系站主，新邮箱会先建出访客账号但发信失败并提示「邮件发送失败」。</li>
+<li><strong>激活即登录</strong>：<code>/activate/&lt;token&gt;</code> 校验一次性令牌后设置密码、<code>is_active=True</code>，随后 <code>login_user()</code> 自动登录为访客并 302 到 <code>/settings/profile</code>；访客访问其它页面由登录墙 403，直到站主在后台把角色改为 <code>member</code>。</li>
+<li><strong>令牌与限速</strong>：两种令牌都复用 <code>email_tokens</code>（只存 SHA-256、一次性、签发时作废同类旧令牌），链接分别指向 <code>/activate/&lt;token&gt;</code> 与 <code>/reset/&lt;token&gt;</code>；邮箱提交按 <code>register:&lt;client_ip&gt;</code> 做 5 次 / 3600 秒的单进程内存滑动窗口限速（只约束“账号已存在、走发信分支”的提交），超限提示稍后再试。</li>
 </ul>
-<div class="note"><strong>为什么这里敢直接提示“没有找到该邮箱”</strong>该页只服务“站主已经开好账号、等人来激活或重置”的场景，明确告诉访客下一步比隐藏账号存在性更有用；普通找回密码仍走 <code>/forgot</code> 的模糊提示，两者边界不要混用。</div>
+<div class="note"><strong>为什么敢对未知邮箱直接建号</strong>该页是公开的自助注册入口，明确告诉访客“邮件已发出、激活后为访客权限”比隐藏账号存在性更有用；真正的内容访问仍由访客 403 + 站主人工开通把关，普通找回密码仍走 <code>/forgot</code> 的模糊提示，两者边界不要混用。</div>
 
 <h2 id="factory">应用工厂与蓝图分层</h2>
 <p><code>create_app()</code> 的固定顺序：加载 <code>Config</code> → 建目录（<code>UPLOAD_DIR</code>、<code>DB_PATH</code>）→ 日志 → <code>db.init_app</code> → SQLite PRAGMA 事件 → <code>login_manager</code> / <code>csrf</code> → <code>ProxyFix</code> → 注册蓝图 → 钩子 → 模板过滤器 → 错误页 → <code>_startup_checks()</code>。扩展单例集中在 <code>app/extensions.py</code>，避免循环导入。</p>
@@ -140,19 +143,21 @@ python rotate_keys.py</code></pre>
 <div class="warn"><strong>轮换前必须做的事</strong>先 <code>sqlite3 forum.db ".backup …"</code> 并打包 <code>uploads/</code>；新密钥另存离线介质。数据库提交与文件替换之间若进程被杀，会出现“库已新、文件仍旧”的窗口——旧密钥要保留到抽查通过为止。<code>SECRET_KEY</code> 不在此脚本范围内，换它等于让全体用户重新登录。</div>
 
 <h2 id="permissions">权限模型</h2>
-<p>角色只有四级：<code>ROLE_RANK = member 1 / contributor 2 / admin 3 / owner 4</code>，“管理岗”指 admin + owner。判断由服务端装饰器（<code>admin_required</code>、<code>owner_required</code>）与 <code>can_modify()</code>（作者本人或管理岗）执行。</p>
+<p>角色等级：<code>ROLE_RANK = guest 0 / member 1 / contributor 2 / admin 3 / owner 4</code>，“管理岗”指 admin + owner。<strong>访客（guest，rank 0）</strong>是自助注册后的初始角色，登录成功后还要过 <code>GUEST_ALLOWED</code> 白名单（见上一节），其它端点一律 403；站主在后台把角色改成 member 即完成开通。判断由服务端装饰器（<code>admin_required</code>、<code>owner_required</code>）与 <code>can_modify()</code>（作者本人或管理岗）执行。</p>
 <table>
-<thead><tr><th>能力</th><th>member</th><th>contributor</th><th>admin</th><th>owner</th></tr></thead>
+<thead><tr><th>能力</th><th>guest</th><th>member</th><th>contributor</th><th>admin</th><th>owner</th></tr></thead>
 <tbody>
-<tr><td>浏览 / 发帖 / 回帖 / @提及 / 点赞 / 收藏 / 举报</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
-<tr><td>头衔与颜色、全站个人背景（蓝色系仅管理岗可拥有）</td><td>—</td><td>✓</td><td>✓</td><td>✓</td></tr>
-<tr><td>个人主页背景图</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
-<tr><td>代码卡片（受 <code>CODECARD_MIN_ROLE</code> 控制，默认 member）</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
-<tr><td>举报处理 / 版块 / 置顶加精 / 下架卡片 / 头像重置 / 发帖限额</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
-<tr><td>开号 / 封禁 / 改角色 / 重置密码 / 重置他人 2FA</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
-<tr><td>强制 TOTP 两步验证（<code>TFA_ROLES</code> 必绑）</td><td>—</td><td>—</td><td>必绑</td><td>必绑</td></tr>
+<tr><td>个人设置 / 改密 / 绑定 2FA / 注销自己的账号 / 退出</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>浏览 / 发帖 / 回帖 / @提及 / 点赞 / 收藏 / 举报</td><td>—</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>头衔与颜色、全站个人背景（蓝色系仅管理岗可拥有）</td><td>—</td><td>—</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>个人主页背景图</td><td>—</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>代码卡片（受 <code>CODECARD_MIN_ROLE</code> 控制，默认 member）</td><td>—</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>举报处理 / 版块 / 置顶加精 / 下架卡片 / 头像重置 / 发帖限额</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
+<tr><td>开号 / 封禁 / 改角色 / 重置密码 / 重置他人 2FA</td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
+<tr><td>强制 TOTP 两步验证（<code>TFA_ROLES</code> 必绑）</td><td>—</td><td>—</td><td>—</td><td>必绑</td><td>必绑</td></tr>
 </tbody></table>
 <ul>
+<li>访客闸门：<code>before_request</code> 在封禁 / 改密 / 2FA 门禁之后判断 <code>current_user.is_guest and endpoint not in GUEST_ALLOWED</code>，命中即 <code>abort(403)</code>；后台手动把账号设为 guest 也会立即生效，改为 member 后恢复；</li>
 <li>站主账号行写保护：任何后台接口都不能封禁、降级、改头衔或重置站主 2FA；站主自身也不受发帖限额约束；</li>
 <li>蓝色系头衔是服务端规则而非前端隐藏：<code>is_blue_family()</code> 判定 HSV 色相 0.5~0.75（180°~270°）且饱和度 ≥0.2，只有管理岗能拥有，且设置者必须是本人或站主；</li>
 <li>降级为 member 时同时清空头衔与头衔颜色；<code>admin_required</code> 对 <code>/admin/*</code> 逐路由二次校验，不依赖模板菜单是否渲染。</li>
@@ -181,24 +186,26 @@ hot = (Topic.reply_count * 3) + like_count * 4
 </ul>
 
 <h2 id="access">访问控制判定顺序与附件输出</h2>
-<p>“能不能看到”不是一处判断，而是四层依次收窄；任何一层不通过，页面（或列表项）就不出现，直接访问一律 404。实现集中在 <code>app/helpers.py</code> 的 <code>can_access_board()</code> / <code>visible_to_query()</code> 与 <code>app/models.py</code> 的 <code>Topic.is_visible_to()</code>。</p>
+<p>“能不能看到”不是一处判断，而是依次收窄的几层；内容越权时页面（或列表项）不出现、直接访问一律 404，而访客越权是登录墙里的 403。实现集中在 <code>app/__init__.py::login_wall</code>、<code>app/helpers.py</code> 的 <code>can_access_board()</code> / <code>visible_to_query()</code> 与 <code>app/models.py</code> 的 <code>Topic.is_visible_to()</code>。</p>
 <pre><code>① 登录墙        before_request：未登录跳 /login；/about 例外，未登录 302 → DOCS_URL
+                登录后再过封禁 / 改密 / 2FA 门禁；访客（guest）不在 GUEST_ALLOWED 内 → 403
 ② 版块门槛      can_access_board(board, user)：user.rank &gt;= ROLE_RANK[board.min_role]
 ③ 主题可见性    Topic.is_visible_to(user)：public 全可见 / private 仅作者+管理岗 /
                 allow 仅名单内 / deny 仅名单外；作者与管理岗始终可见
 ④ 列表过滤      visible_to_query() / visible_topic_ids_select()：首页、版块、搜索、
                 收藏、个人主页统一按前两层过滤，不满足的行不出现、直链 404</code></pre>
 <ul>
+<li><strong>访客闸门</strong>：访客能登录，但只放行 <code>GUEST_ALLOWED</code> 里的个人设置 / 改密 / 2FA / 注销 / 退出与静态资源，访问首页、版块、主题、搜索、附件等一律 <strong>403</strong>，这是“已注册未开通”的明确提示；站主把角色改为 member 后同一会话立即恢复（<code>is_guest</code> 每次请求现算）。</li>
 <li><strong>取最严格（版块优先）</strong>：<code>_can_view_topic()</code> 等价于 <code>can_access_board(topic.board, user) and topic.is_visible_to(user)</code>——版块门槛先判且不可被主题名单突破；即使某主题把你列进「指定可见」，只要你的角色低于该版块 <code>min_role</code>，仍然看不到。</li>
 <li><strong>管理岗的边界</strong>：<code>is_admin</code>（admin + owner）只绕过<em>主题可见性</em>——<code>is_visible_to()</code> 对其直接返回 <code>True</code>，列表查询也不追加可见性条件；但<em>版块门槛对管理岗同样生效</em>，admin 进不了 owner 门槛的版块，owner 也同样按 <code>rank</code> 判定。</li>
 <li><strong>过滤面</strong>：首页「最新主题」与统计、版块列表、搜索结果、收藏页、个人主页的近期主题与回复都经过同一套条件（回复用 <code>visible_topic_ids_select()</code> 子查询）。主题详情先查 <code>_can_view_topic()</code>，失败即 404；回帖、编辑、删除、收藏等入口也都先过同一判定，因此「看不到」与「不能操作」不会出现两套口径（举报接口只校验目标存在，但举报入口只出现在能看到的主题页上）。</li>
 <li><strong>回复继承</strong>：<code>posts</code> 表没有独立可见性，回复的可见范围完全跟随所属主题；看不到主题就无法看到、也无法回复它的任何楼层。</li>
 <li><strong>名单规模</strong>：<code>topic_visibility_users</code> 以 <code>(topic_id, user_id)</code> 唯一，<code>kind</code> 区分 allow / deny；表单按「用户名或昵称」解析（<code>User.find_by_login()</code>），每个名单最多 <code>MAX_VISIBILITY_USERS = 20</code> 人，超限或名字解析失败在保存前就报错。</li>
 <li><strong>可见性展示</strong>：主题页徽标读 <code>VISIBILITY_OPTIONS</code>；名单本身只对作者与管理岗渲染，普通用户只看到「私密 / 对部分人隐藏」这类状态，不泄露名单内容。</li>
-<li><strong>主题级可见性</strong>同样保护附件：附件链接只出现在能查看该主题的页面里，主题被删除、或用户不满足版块门槛 / 主题可见性时附件不可用（直连返回 404）。</li>
+<li><strong>附件按引用它的主题鉴权</strong>：保存 / 编辑主题或回复时 <code>forum._sync_attachment_topics()</code> 扫描正文里出现的 <code>/attachment/&lt;id&gt;</code>（<code>ATTACH_RE</code>），把「附件 → 主题」引用重建进 <code>attachment_topics</code>；<code>/attachment/&lt;aid&gt;</code> 若查到引用，要求当前用户<strong>至少能看到一个未删除的引用主题</strong>（<code>_can_view_topic()</code> 为真），否则 404。主题被删除、或用户不满足版块门槛 / 主题可见性时，被引用的附件同样下载不了；<strong>没有被任何主题引用的附件</strong>（头像、背景、旧帖残留）仍只需登录 + 同源 Referer。</li>
 </ul>
 <h3>附件上传与输出</h3>
-<p>附件走 <code>POST /api/upload</code>（<code>purpose=file</code>）：<code>api.RULES["file"]</code> 是 <code>(None, 20 * 1024 * 1024, "file")</code>，即<strong>不限制扩展名</strong>（没有扩展名、可执行文件也接受）、单文件 ≤20MB，文件名里的扩展名只用于 <code>mimetypes.guess_type</code> 猜 <code>mime</code>，不参与安全判断；上传成功后前端在光标处插入 <code>[安全化文件名](/attachment/&lt;id&gt;)</code>。上传文件加密落盘，<code>UPLOAD_DIR</code> 不做静态映射，唯一出口是 <code>/attachment/&lt;aid&gt;</code>（<code>app/attachment.py</code>）：先过登录墙、主题可见性鉴权与元数据查询，再做 Referer 校验，最后解密输出。</p>
+<p>附件走 <code>POST /api/upload</code>（<code>purpose=file</code>）：<code>api.RULES["file"]</code> 是 <code>(None, 20 * 1024 * 1024, "file")</code>，即<strong>不限制扩展名</strong>（没有扩展名、可执行文件也接受）、单文件 ≤20MB，文件名里的扩展名只用于 <code>mimetypes.guess_type</code> 猜 <code>mime</code>，不参与安全判断；上传成功后前端在光标处插入 <code>[安全化文件名](/attachment/&lt;id&gt;)</code>。上传文件加密落盘，<code>UPLOAD_DIR</code> 不做静态映射，唯一出口是 <code>/attachment/&lt;aid&gt;</code>（<code>app/attachment.py</code>）：先过登录墙（访客 403）→ 查 <code>attachments</code> 行 → Referer 校验 → <code>attachment_topics</code> 引用主题可见性 → 读盘解密输出。</p>
 <pre><code>referer = request.headers.get("Referer", "")
 ref_host = urlparse(referer).netloc if referer else ""
 if not ref_host or ref_host != request.host:

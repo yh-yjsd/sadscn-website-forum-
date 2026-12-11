@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>文档首页 · 豆浆论坛文档</title>
-<meta name="description" content="豆浆论坛文档首页：用户文档（登录、发帖、图片、可见性、设置与常见问题）与开发者文档（架构、加密与盲索引、权限、数据模型、路由、部署与安全）。">
+<meta name="description" content="豆浆论坛文档首页：用户文档（自助注册与访客开通、登录、发帖、图片、可见性、设置与常见问题）与开发者文档（架构、加密与盲索引、权限、数据模型、路由、部署与安全）。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./assets/site.css">
 </head>
@@ -26,7 +26,7 @@
     <h1>豆浆论坛文档</h1>
     <p class="lead">
       一个小规模、私密、全站登录可见的论坛的文档站。按读者分成两部分：
-      普通会员看<strong>用户文档</strong>，部署者与二次开发者看<strong>开发者文档</strong>。
+      普通用户看<strong>用户文档</strong>，部署者与二次开发者看<strong>开发者文档</strong>。
       两边都可以从下面直接进入。
     </p>
     <div class="badges">
@@ -41,9 +41,9 @@
   <div class="grid">
     <a class="card" href="./user/index.html">
       <div class="kicker">For members · 用户文档</div>
-      <h3>我是论坛会员 →</h3>
+      <h3>我是论坛用户 →</h3>
       <p>
-        登录、激活与找回密码，绑定两步验证；界面导览、浏览与搜索；发帖回帖、Markdown、图片裁剪与对齐、代码卡片；
+        自助注册与访客开通、激活与找回密码、绑定两步验证；界面导览、浏览与搜索；发帖回帖、Markdown、图片裁剪与对齐、代码卡片；
         帖子可见性与协议、@提及、收藏草稿、个人设置与改名、发帖限额、举报，以及常见问题。
       </p>
       <p><strong>只讲操作与体验，不涉及实现细节。</strong></p>
@@ -64,12 +64,12 @@
     <a class="card" href="./user/guide.html">
       <div class="kicker">User guide</div>
       <h3>使用指南</h3>
-      <p>从第一次登录到发帖、图片、通知、设置、限额与举报的完整流程。</p>
+      <p>从注册、激活、第一次登录到发帖、图片、通知、设置、限额与举报的完整流程。</p>
     </a>
     <a class="card" href="./user/faq.html">
       <div class="kicker">User FAQ</div>
       <h3>常见问题</h3>
-      <p>注册说明页、激活邮件、动态码、看不到版块或帖子、上传与对齐、卡片空白等。</p>
+      <p>自助注册、注册后为什么什么都打不开（访客 403）、激活邮件、动态码、看不到版块或帖子、上传与对齐、卡片空白等。</p>
     </a>
   </div>
 
@@ -83,12 +83,12 @@
     <a class="card" href="./dev/architecture.html">
       <div class="kicker">Architecture</div>
       <h3>架构与实现</h3>
-      <p>请求流水线、登录墙、字段加密与盲索引、密钥自检与轮换、权限与可见性、渲染与沙箱、搜索与迁移。</p>
+      <p>请求流水线、登录墙、自助注册与访客 403、字段加密与盲索引、密钥自检与轮换、权限与可见性、附件引用主题鉴权、渲染与沙箱、搜索与迁移。</p>
     </a>
     <a class="card" href="./dev/reference.html">
       <div class="kicker">Reference</div>
       <h3>参考手册</h3>
-      <p>19 张表的数据模型、加密列与盲索引、页面 / JSON / 后台路由、代码内常量、模板与脚本。</p>
+      <p>20 张表的数据模型（含 <code>attachment_topics</code> 与 guest 角色）、加密列与盲索引、页面 / JSON / 后台路由、代码内常量、模板与脚本。</p>
     </a>
     <a class="card" href="./dev/deployment.html">
       <div class="kicker">Deployment</div>
@@ -98,14 +98,14 @@
     <a class="card" href="./dev/security.html">
       <div class="kicker">Security</div>
       <h3>安全模型</h3>
-      <p>威胁模型、加密边界、会话与 CSRF、限速、上传与附件、XSS/CSP、加固清单与事故响应。</p>
+      <p>威胁模型、加密边界、会话与 CSRF、限速、自助注册与访客 403、上传与附件引用主题鉴权、XSS/CSP、加固清单与事故响应。</p>
     </a>
   </div>
 
   <h2>两个文档站的关系</h2>
   <ul>
     <li><strong>公开文档站</strong>（本站，<code>docs90.sadscn.com</code>）：同时发布用户文档与开发者文档，就是你现在看到的这些页面；</li>
-    <li><strong>论坛站内「指南」</strong>（<code>/about</code>）：只渲染用户文档 <code>docs/使用指南.md</code>，面向已登录会员；未登录访问会 302 跳到本站；</li>
+    <li><strong>论坛站内「指南」</strong>（<code>/about</code>）：只渲染用户文档 <code>docs/使用指南.md</code>，面向已登录用户；未登录访问会 302 跳到本站；</li>
     <li>用户文档的网页版与站内 Markdown 同源，内容以 <code>docs/使用指南.md</code> 为准；开发者文档以仓库代码为准。</li>
   </ul>
 
