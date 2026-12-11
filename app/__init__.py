@@ -406,6 +406,25 @@ def _ensure_schema():
             text("ALTER TABLE topics ADD COLUMN visibility TEXT DEFAULT 'public'")
         )
     db.session.commit()
+    # 站点：访问级别 / 自定义域名 / 页面内容格式（老库补列，否则 SQL 会报 no such column）
+    site_columns = {
+        row[1] for row in db.session.execute(text("PRAGMA table_info(sites)"))
+    }
+    if site_columns:
+        if "access" not in site_columns:
+            db.session.execute(
+                text("ALTER TABLE sites ADD COLUMN access TEXT NOT NULL DEFAULT 'public'")
+            )
+        if "custom_domain" not in site_columns:
+            db.session.execute(text("ALTER TABLE sites ADD COLUMN custom_domain TEXT"))
+    page_columns = {
+        row[1] for row in db.session.execute(text("PRAGMA table_info(site_pages)"))
+    }
+    if page_columns and "mode" not in page_columns:
+        db.session.execute(
+            text("ALTER TABLE site_pages ADD COLUMN mode TEXT NOT NULL DEFAULT 'markdown'")
+        )
+    db.session.commit()
     # 初始「测试版块」：仅 admin 及以上可见，老库缺失时补上
     if Board.query.filter_by(slug="test").first() is None:
         if Board.query.filter_by(name="测试版块").first() is None:
