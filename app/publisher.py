@@ -2,7 +2,7 @@
 
 环境变量：
 - SITES_GITHUB_TOKEN  必须有 contents:write 的 fine-grained token
-- SITES_REPO          默认 yh-yjsd/sadscn-sites
+- SITES_REPO          默认 yh-yjsd/yh-yjsd-sadscn-sites
 - SITES_BRANCH        默认 main
 """
 
@@ -177,7 +177,7 @@ def _render_page(site, page):
 def publish_site(site):
     """把站点推送到 GitHub 仓库，返回 (repo_path, file_count)。"""
     token = os.environ.get("SITES_GITHUB_TOKEN", "").strip()
-    repo = os.environ.get("SITES_REPO", "yh-yjsd/sadscn-sites").strip()
+    repo = os.environ.get("SITES_REPO", "yh-yjsd/yh-yjsd-sadscn-sites").strip()
     branch = os.environ.get("SITES_BRANCH", "main").strip() or "main"
     if not token:
         raise RuntimeError("未配置 SITES_GITHUB_TOKEN，无法发布站点")
