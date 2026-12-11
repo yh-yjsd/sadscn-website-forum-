@@ -11,6 +11,7 @@ from PIL import Image
 from .crypto import aes_encrypt
 from .extensions import db
 from .helpers import limiter
+from .scan import scan_bytes
 from .models import (
     Attachment,
     Board,
@@ -148,6 +149,13 @@ def upload():
             mime = Image.MIME.get(image.format, "application/octet-stream")
     else:
         mime = mimetypes.guess_type("x." + ext)[0] or "application/octet-stream"
+
+    verdict = scan_bytes(data)
+    if verdict == "infected":
+        current_app.logger.warning("upload_infected purpose=%s", purpose)
+        abort(400)
+    if verdict == "error":
+        current_app.logger.warning("virus_scan_error purpose=%s", purpose)
 
     stored = uuid.uuid4().hex
     target = current_app.config["UPLOAD_DIR"] / stored
