@@ -1528,6 +1528,44 @@ def main():
     with app.app_context():
         check("自助注销后不可登录", User.find_by_username("delme").is_active is False)
 
+    # ---------- 邮箱激活自动登录 ----------
+    with app.app_context():
+        from app.crypto import blind_index as _bi
+
+        pending = User(
+            username="pend1",
+            username_bidx=_bi("pend1"),
+            role="guest",
+            email="pend1@example.com",
+            email_bidx=_bi("pend1@example.com"),
+            is_active=False,
+            must_change_password=False,
+            created_at=utcnow(),
+        )
+        db.session.add(pending)
+        db.session.commit()
+        pending_id = pending.id
+    owner.get("/admin/users")
+    with app.app_context():
+        import secrets
+
+        from app.auth import ACTIVATE_TTL, _issue_email_token
+
+        token = _issue_email_token(
+            db.session.get(User, pending_id), "activate", ACTIVATE_TTL
+        )
+    activator = Client()
+    page = activator.get("/activate/%s" % token)
+    check("激活页可打开", page.status_code == 200, page.status_code)
+    response = activator.post(
+        "/activate/%s" % token,
+        {"password": NEW_PW, "confirm": NEW_PW},
+        follow_redirects=False,
+    )
+    check("激活后自动登录并跳个人设置", response.status_code == 302 and "/settings/profile" in loc(response), loc(response))
+    check("激活后个人设置可访问", activator.get("/settings/profile").status_code == 200)
+    check("激活后作为访客访问首页 403", activator.get("/").status_code == 403)
+
     # ---------- 访客权限 ----------
     temp_pw = create_user(owner, "visitor1", "guest")
     visitor = Client()

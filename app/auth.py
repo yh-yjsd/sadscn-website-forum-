@@ -323,8 +323,9 @@ def activate(token):
             row.used_at = utcnow()
             db.session.commit()
             current_app.logger.info("account_activated uid=%s", user.id)
-            flash("账号已激活，请登录", "success")
-            return redirect(url_for("auth.login"))
+            login_user(user)
+            flash("账号已激活并已登录；当前为访客权限，等待站主开通", "success")
+            return redirect(url_for("auth.profile"))
     return render_template("set_password.html", mode="activate", token=token, user=user)
 
 
