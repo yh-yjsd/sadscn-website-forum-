@@ -63,6 +63,9 @@ class Config:
     # --- 安全 ---
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "None"  # 站点跨域读取 /api/whoami 需要
+    # 站点子域（<slug>.sadscn.com）需要把登录 Cookie 带到子域，Worker 才能转发给 /api/site-auth
+    # 生产 .env 设 SESSION_COOKIE_DOMAIN=.sadscn.com；本地/测试留空（host-only）
+    SESSION_COOKIE_DOMAIN = os.environ.get("SESSION_COOKIE_DOMAIN") or None
     PERMANENT_SESSION_LIFETIME = 60 * 60 * 24 * 7
     REMEMBER_COOKIE_HTTPONLY = True
     REMEMBER_COOKIE_DURATION = 60 * 60 * 24 * 7
