@@ -98,8 +98,14 @@ def site_resolve():
     from .models import Site
 
     host = (request.args.get("host") or "").strip().lower()[:120]
-    site = Site.query.filter_by(custom_domain=host).first() if host else None
-    if site is None:
+    site = None
+    if host:
+        site = Site.query.filter_by(custom_domain=host).first()
+        if site is None and host.endswith(".sadscn.com"):
+            slug = host.rsplit(".sadscn.com", 1)[0]
+            if slug and "." not in slug:
+                site = Site.query.filter_by(slug=slug).first()
+    if site is None or site.status != "published":
         return jsonify(slug="")
     return jsonify(slug=site.slug, status=site.status)
 

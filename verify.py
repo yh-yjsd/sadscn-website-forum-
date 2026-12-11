@@ -1657,6 +1657,20 @@ def main():
         "site-auth：会员访问 owner 级站点被拒",
         alice.get("/api/site-auth?site=bob-site").get_json().get("allowed") is False,
     )
+    with app.app_context():
+        published = db.session.get(Site, bob_site_id)
+        published.status = "published"
+        db.session.commit()
+    check(
+        "site-resolve 支持 <slug>.sadscn.com",
+        alice.get("/api/site-resolve?host=bob-site.sadscn.com").get_json().get("slug")
+        == "bob-site",
+    )
+    check(
+        "site-resolve 未知子域返回空",
+        alice.get("/api/site-resolve?host=not-a-site.sadscn.com").get_json().get("slug")
+        == "",
+    )
     check(
         "site-resolve 按自定义域名反查 slug",
         alice.get("/api/site-resolve?host=my.example.com").get_json().get("slug")
