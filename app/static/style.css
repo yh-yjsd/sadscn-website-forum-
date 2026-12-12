@@ -798,3 +798,16 @@ table.data td:first-child { white-space: nowrap; }
 table.data td, table.data th { white-space: normal; }
 table.data td .stack,
 table.data th:first-child { white-space: nowrap; }
+
+/* 后台操作列：按钮纵向排列，每个按钮一行完整显示 */
+.actions-cell .row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.actions-cell .btn,
+.actions-cell .inline-form,
+.actions-cell select { width: 100%; white-space: nowrap; text-align: center; }
+.actions-cell .inline-form .btn { width: 100%; }
+table.data { min-width: 720px; }
+@media (max-width: 720px) { table.data { min-width: 400px; } }
