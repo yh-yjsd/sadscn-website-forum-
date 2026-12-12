@@ -1,35 +1,49 @@
-// Cloudflare Worker：把 <slug>.pages.sadscn.com 的请求映射到 Pages 项目的 /sites/<slug>/
-// 并在服务端做访问鉴权：public 直接放行，其它级别向论坛 /api/site-auth 校验登录态。
+// Cloudflare Worker：把 <slug>.sadscn.com 映射到 Pages 项目的 /sites/<slug>/
+// 并在服务端做访问鉴权（调用论坛 /api/site-auth）。
 //
-// 部署：Cloudflare Dashboard → Workers → 新建 → 粘贴代码 → 路由 `*.sadscn.com/*`
-// 站点域名形如 <slug>.sadscn.com，由 *.sadscn.com 通用证书覆盖
-// 环境变量（Worker Settings → Variables）：
-//   PAGES_ORIGIN  = https://sadscn-sites.pages.dev
-//   FORUM_ORIGIN  = https://09.sadscn.com
+// 部署：Workers → 新建 → 粘贴代码 → 路由 *.sadscn.com/*
+// 环境变量：PAGES_ORIGIN=https://sadscn-sites.pages.dev
+//           FORUM_ORIGIN=https://09.sadscn.com
+//
+// 路由规则：
+//  1) <slug>.sadscn.com 直接按子域名取 slug（不依赖论坛接口，避免 522/递归）；
+//  2) 其它域名（自定义域名）调用 /api/site-resolve 反查；
+//  3) 论坛保留子域（09/docs90/ssh 等）或查不到 slug → 交回源站。
 
-const AUTH_TIMEOUT_MS = 4000;
+const RESERVED = new Set(["09", "www", "docs90", "ssh", "mail", "admin", "api"]);
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const host = url.hostname;
-    // 先向论坛反查：<slug>.sadscn.com 或自定义域名；查不到说明不是站点，交回源站
     let slug = "";
-    try {
-      const resolved = await fetch(
-        env.FORUM_ORIGIN + "/api/site-resolve?host=" + encodeURIComponent(host),
-        { cf: { cacheTtl: 0 } }
-      );
-      const info = await resolved.json();
-      slug = info.slug || "";
-    } catch (error) {
-      slug = "";
+
+    if (host.endsWith(".sadscn.com")) {
+      const prefix = host.slice(0, -".sadscn.com".length);
+      if (prefix && !prefix.includes(".") && !RESERVED.has(prefix)) {
+        slug = prefix;
+      }
+    } else {
+      try {
+        const resolved = await fetch(
+          env.FORUM_ORIGIN + "/api/site-resolve?host=" + encodeURIComponent(host),
+          { cf: { cacheTtl: 0 } }
+        );
+        if (resolved.ok) {
+          const info = await resolved.json();
+          slug = info.slug || "";
+        }
+      } catch (error) {
+        slug = "";
+      }
     }
+
     if (!slug) {
+      // 不是站点：交回源站（09 / docs90 / ssh 等）
       return fetch(request);
     }
 
-    // 1) 服务端鉴权：把访客 Cookie 转给论坛（同源 Cookie 由浏览器发给 Worker 的域名）
+    // 服务端鉴权（失败时按放行处理，避免论坛抖动导致站点全挂）
     try {
       const authUrl =
         env.FORUM_ORIGIN + "/api/site-auth?site=" + encodeURIComponent(slug) +
@@ -51,10 +65,9 @@ export default {
         }
       }
     } catch (error) {
-      // 论坛不可达时按站点默认放行（public 站点不至于全挂）；如需严格可改成 403
+      // 论坛不可达：放行
     }
 
-    // 2) 映射到 Pages 项目里的站点目录
     const target = new URL(env.PAGES_ORIGIN);
     target.pathname = "/sites/" + slug + url.pathname;
     target.search = url.search;
