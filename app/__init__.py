@@ -32,6 +32,9 @@ OPEN_ENDPOINTS = {
     "auth.register",
     "forum.about",
     "api.whoami",
+    "api.site_resolve",
+    "api.site_auth",
+    "api.site_hit",
     "static",
 }
 

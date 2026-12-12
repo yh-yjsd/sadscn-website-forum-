@@ -1658,6 +1658,19 @@ def main():
     response = owner.post("/sites/%s/publish" % admin_site_id, follow_redirects=True)
     check("管理员可直接发布（无 Token 时给出失败提示）", "发布失败".encode() in response.data)
 
+    # 公开接口（Worker 无 Cookie 调用）
+    guest.get("/login")
+    resolve = guest.get("/api/site-resolve?host=test.sadscn.com")
+    check(
+        "游客可直接访问 site-resolve（不被登录墙 302）",
+        resolve.status_code == 200 and resolve.is_json,
+        resolve.status_code,
+    )
+    auth_anon = guest.get("/api/site-auth?site=bob-site")
+    check("游客调用 site-auth 返回 JSON", auth_anon.status_code == 200 and auth_anon.is_json)
+    hit_anon = guest.get("/api/site-hit?site=bob-site&path=/")
+    check("游客调用 site-hit 返回信标", hit_anon.status_code == 200)
+
     # 站点设置 / 服务端鉴权 / 统计 / 资源 / HTML 页面
     sitebob.get("/sites/%s" % bob_site_id)
     sitebob.post(
