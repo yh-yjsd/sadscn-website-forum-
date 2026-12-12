@@ -343,7 +343,7 @@ def _password_policy(password):
 @login_required
 @owner_required
 def users():
-    rows = User.query.order_by(User.id.asc()).all()
+    rows = User.query.filter_by(is_deleted=False).order_by(User.id.asc()).all()
     return render_template("admin_users.html", users=rows)
 
 
@@ -439,6 +439,8 @@ def new_user():
 @owner_required
 def ban_user(uid):
     user = _user_or_404(uid)
+    if user.is_deleted:
+        abort(404)
     if user.is_owner:
         abort(403)  # 站主不可被封禁
     if user.id == current_user.id:
@@ -478,6 +480,8 @@ def delete_user(uid):
 @owner_required
 def unban_user(uid):
     user = _user_or_404(uid)
+    if user.is_deleted:
+        abort(404)
     user.is_active = True
     user.banned_until = None
     db.session.commit()

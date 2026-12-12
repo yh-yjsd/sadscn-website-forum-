@@ -791,3 +791,10 @@ details[open] > summary { color: var(--accent); }
 .badge { white-space: nowrap; }
 .stack { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .stack > * { white-space: nowrap; }
+
+/* 后台表格：编号/短数字列不换行 */
+table.data th:first-child,
+table.data td:first-child { white-space: nowrap; }
+table.data td, table.data th { white-space: normal; }
+table.data td .stack,
+table.data th:first-child { white-space: nowrap; }

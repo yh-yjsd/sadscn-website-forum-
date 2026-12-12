@@ -1503,6 +1503,12 @@ def main():
     login(erin, "erin", NEW_PW)
     check("到期后自动解封", erin.get("/").status_code == 200)
 
+    # 状态区分：未激活 / 封禁 / 已注销
+    users_page = owner.get("/admin/users").data
+    check("后台显示「未激活」状态", "未激活".encode() in users_page)
+    with app.app_context():
+        erin_row2 = db.session.get(User, erin_id2)
+        check("erin 注销前状态为封禁或正常", erin_row2.account_state in ("banned", "active"))
     response = owner.post(
         "/admin/users/%s/delete" % erin_id2, {}, follow_redirects=True
     )
@@ -1511,6 +1517,15 @@ def main():
         row = db.session.get(User, erin_id2)
         check("注销后状态与展示名", row.is_deleted and row.display_name == "已注销用户")
         check("注销清除邮箱与 2FA", row.email is None and row.totp_secret is None)
+    check("已注销账号状态标签正确", row.account_state == "deleted" and row.state_label == "已注销")
+    check(
+        "已注销账号不能再解封",
+        owner.post("/admin/users/%s/unban" % erin_id2).status_code == 404,
+    )
+    check(
+        "已注销账号不再出现在账号管理列表",
+        ("erin".encode() not in owner.get("/admin/users").data),
+    )
 
     temp = create_user(owner, "delme", "member")
     delme = Client()

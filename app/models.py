@@ -164,6 +164,26 @@ class User(UserMixin, db.Model):
         return ROLE_RANK.get(self.role, 0)
 
     @property
+    def account_state(self):
+        """账号状态：deleted / active / banned / pending（未激活）。"""
+        if self.is_deleted:
+            return "deleted"
+        if self.is_active:
+            return "active"
+        if self.password_hash:
+            return "banned"
+        return "pending"
+
+    @property
+    def state_label(self):
+        return {
+            "deleted": "已注销",
+            "active": "正常",
+            "banned": "封禁",
+            "pending": "未激活",
+        }[self.account_state]
+
+    @property
     def is_guest(self):
         return self.role == "guest"
 

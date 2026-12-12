@@ -92,7 +92,15 @@
         </td>
         <td class="small">
           <div class="stack">
-            {% if user.is_active %}<span class="badge">正常</span>{% else %}<span class="badge badge-danger">封禁/未激活</span>{% endif %}
+            {% if user.account_state == 'active' %}
+              <span class="badge">正常</span>
+            {% elif user.account_state == 'banned' %}
+              <span class="badge badge-danger">封禁</span>
+            {% elif user.account_state == 'pending' %}
+              <span class="badge badge-muted">未激活</span>
+            {% else %}
+              <span class="badge badge-muted">已注销</span>
+            {% endif %}
             {% if user.must_change_password %}<span class="small muted">待改密</span>{% endif %}
           </div>
         </td>
@@ -100,8 +108,10 @@
           <div class="row" style="gap:6px">
             {% if user.is_owner %}
               <span class="small muted">站主账号受保护</span>
+            {% elif user.is_deleted %}
+              <span class="small muted">已注销</span>
             {% else %}
-              {% if user.is_active %}
+              {% if user.account_state == 'active' %}
                 <form class="inline-form" method="post" action="{{ url_for('admin.ban_user', uid=user.id) }}" data-confirm="封禁该账号？">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <select name="duration" style="width:auto">
@@ -113,11 +123,13 @@
                   </select>
                   <button class="btn btn-tiny btn-ghost" type="submit">封禁</button>
                 </form>
-              {% else %}
+              {% elif user.account_state == 'banned' %}
                 <form class="inline-form" method="post" action="{{ url_for('admin.unban_user', uid=user.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="btn btn-tiny btn-ghost" type="submit">解封</button>
                 </form>
+              {% else %}
+                <span class="small muted">未激活</span>
               {% endif %}
               <form class="inline-form" method="post" action="{{ url_for('admin.delete_user', uid=user.id) }}" data-confirm="注销该账号？内容会保留并显示为已注销用户，不可撤销。">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
