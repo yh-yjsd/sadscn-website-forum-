@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>参考手册 · 豆浆论坛开发者文档</title>
-<meta name="description" content="豆浆论坛参考手册：20 张表的数据模型、页面 / JSON / 后台路由总表、排序与热度算法、代码内常量、模板与脚本清单、错误页与状态码；内容以仓库代码为准。">
+<meta name="description" content="豆浆论坛参考手册：24 张表的数据模型、页面 / JSON / 后台路由总表、排序与热度算法、代码内常量、模板与脚本清单、错误页与状态码；内容以仓库代码为准。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -34,7 +34,7 @@
     <nav class="toc">
       <strong>本页目录</strong>
       <ol>
-        <li><a href="#model">数据模型（20 张表）</a></li>
+        <li><a href="#model">数据模型（24 张表）</a></li>
         <li><a href="#encrypted">加密列与盲索引</a></li>
         <li><a href="#syntax">正文语法</a></li>
         <li><a href="#pages">页面路由</a></li>
@@ -47,7 +47,7 @@
       </ol>
     </nav>
 
-    <h2 id="model">数据模型（20 张表）</h2>
+    <h2 id="model">数据模型（24 张表）</h2>
     <p>全部定义在 <code>app/models.py</code>。启动时 <code>db.create_all()</code> 建缺失的表，<code>_ensure_schema()</code> 只做 <code>ALTER TABLE ADD COLUMN</code> 与 <code>CREATE INDEX IF NOT EXISTS</code> 的增量迁移，不重建表、不改已有数据。本轮新增的 <code>attachment_topics</code>（附件 → 主题引用）、<code>topic_visibility_users</code> 与 <code>topic_likes</code> 表由 <code>create_all()</code> 自动建；老库的 <code>boards.min_role</code>、<code>topics.license</code>、<code>topics.visibility</code> 由 <code>_ensure_schema()</code> 用 <code>ALTER TABLE ADD COLUMN</code> 补齐（默认值分别为 <code>member</code>、NULL、<code>public</code>）。SQLite 每条连接都开启 <code>foreign_keys=ON</code> 与 <code>journal_mode=WAL</code>。</p>
     <table>
       <thead><tr><th>表</th><th>用途</th><th>关键列 / 索引与唯一约束</th></tr></thead>
@@ -74,6 +74,16 @@
         <tr><td><code>board_limits</code></td><td>版面 / 角色发帖限额（不指定用户）</td><td><code>board_id</code>（可空，NULL=全站）、<code>role</code>（可空，NULL=全部用户）、<code>max_posts</code>、<code>window_seconds</code>、<code>is_enabled</code>、<code>created_by</code>；<code>ux_board_limits_scope</code>（<code>board_id, role</code> 唯一，NULL 组合由应用层兜底）、<code>idx_board_limits_board</code></td></tr>
       </tbody>
     </table>
+<table class="data">
+<thead><tr><th>接口</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>/api/site-resolve?host=</code></td><td>公开：按域名反查已发布站点 slug（Worker 使用）</td></tr>
+<tr><td><code>/api/site-auth?site=</code></td><td>公开：按站点访问级别判断当前登录用户能否访问（Worker 服务端鉴权）</td></tr>
+<tr><td><code>/api/site-hit?site=&amp;path=</code></td><td>公开：1×1 GIF 访问统计信标</td></tr>
+<tr><td><code>/api/whoami</code></td><td>公开：站点页面读取登录态，CORS 白名单 <code>*.sadscn.com</code> / <code>*.pages.dev</code></td></tr>
+</tbody>
+</table>
+<p class="note">站点相关表：<code>sites</code>（owner_id / slug / name / status / access / custom_domain / domain / repo_path）、<code>site_pages</code>（site_id / slug / title / content / mode）、<code>site_assets</code>（site_id / attachment_id / name）、<code>site_hits</code>（site_id / path / count）；另有 <code>topic_likes</code>、<code>attachment_topics</code>。</p>
     <h2 id="encrypted">加密列与盲索引</h2>
     <p><code>Encrypted</code> 是 <code>app/models.py</code> 里的 SQLAlchemy <code>TypeDecorator</code>：写入时 AES-256-GCM 加密（12 字节随机 nonce + 密文），读出时解密，业务代码看到普通字符串，SQLite 实际列类型是 <code>BLOB</code>。密文列统一以 <code>*_enc</code> 命名，业务代码不要手工调用 <code>aes_encrypt</code>。</p>
     <table>
@@ -150,7 +160,23 @@
       </tbody>
     </table>
     <p><strong>访客（guest，rank 0）</strong>是本轮新增角色：自助注册后的默认身份，只能访问 <code>/settings/profile</code>、<code>/settings/password</code>、<code>/settings/2fa</code>、<code>/settings/delete</code>、<code>/logout</code> 与 <code>static</code>，访问其它页面一律 <strong>403</strong>；站主在后台把角色改为 <code>member</code> 即完成开通。</p>
-    <h2 id="api">JSON 接口</h2>
+    <h2 id="sites">站点路由</h2>
+<table class="data">
+<thead><tr><th>路由</th><th>方法</th><th>权限</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>/sites/</code></td><td>GET</td><td>贡献者+</td><td>我的站点</td></tr>
+<tr><td><code>/sites/new</code></td><td>GET/POST</td><td>贡献者+</td><td>新建站点（每人 2 个，站主不限）</td></tr>
+<tr><td><code>/sites/&lt;id&gt;</code></td><td>GET/POST</td><td>站点所有者/管理岗</td><td>站点管理：加页面、设置、统计</td></tr>
+<tr><td><code>/sites/&lt;id&gt;/pages/&lt;pid&gt;</code></td><td>GET/POST</td><td>站点所有者/管理岗</td><td>编辑/删除页面（支持上传 .md/.html）</td></tr>
+<tr><td><code>/sites/&lt;id&gt;/preview/&lt;pid&gt;</code></td><td>GET</td><td>站点所有者/管理岗</td><td>页面预览</td></tr>
+<tr><td><code>/sites/&lt;id&gt;/assets</code>、<code>/assets/&lt;aid&gt;/delete</code></td><td>POST</td><td>站点所有者/管理岗</td><td>资源上传/移除</td></tr>
+<tr><td><code>/sites/&lt;id&gt;/settings</code></td><td>POST</td><td>站点所有者/管理岗</td><td>访问级别、自定义域名</td></tr>
+<tr><td><code>/sites/&lt;id&gt;/submit</code>、<code>/publish</code></td><td>POST</td><td>所有者 / 管理岗</td><td>提交审核 / 发布到 Cloudflare Pages</td></tr>
+<tr><td><code>/admin/sites</code>、<code>/admin/sites/&lt;id&gt;/approve</code>、<code>/reject</code></td><td>GET/POST</td><td>管理岗</td><td>站点审核</td></tr>
+</tbody>
+</table>
+
+<h2 id="api">JSON 接口</h2>
     <p>蓝图前缀 <code>/api</code>。未登录同样被登录墙拦到 <code>/login</code>；出错时若路径以 <code>/api/</code> 开头，返回 <code>{"error": ..., "message": ...}</code> 与对应状态码。</p>
     <table>
       <thead><tr><th>路径</th><th>方法</th><th>说明</th><th>权限</th></tr></thead>

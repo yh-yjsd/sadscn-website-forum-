@@ -7,7 +7,7 @@
 
 一个**私密、全站登录可见**的小型论坛，用 Flask + SQLite 从零实现，服务端渲染，没有前端构建步骤。未登录只能看到登录 / 激活 / 找回、注册说明页等公开入口，且**自助注册后先得到「访客」身份**；`/about` 未登录会跳到公开文档站。
 
-它的重点不是功能多，而是**在小机器上把安全边界做扎实**：所有用户内容以 AES-256-GCM 密文落盘，密文列之外只保留不可逆的 HMAC 盲索引；密钥缺失或与数据库不匹配时拒绝启动；管理岗强制两步验证。
+它的重点不是功能多，而是**在小机器上把安全边界做扎实**：所有用户内容以 AES-256-GCM 密文落盘，密文列之外只保留不可逆的 HMAC 盲索引；密钥缺失或与数据库不匹配时拒绝启动；管理岗强制两步验证。在此之上还有一块**站点**功能：贡献者可以创建自己的静态站点（发布后地址形如 `<slug>.sadscn.com`），由 Cloudflare Pages 托管、Cloudflare Worker 按站点访问级别做服务端鉴权。
 
 在登录墙之内还有两级内容边界：**版块最低角色**（低于门槛看不到版块）与**主题级可见性**（公开 / 私密 / 指定可见 / 对部分人隐藏），不满足时列表不可见、直连一律 404，不暴露内容是否存在。刚自助注册的**访客（guest）**是登录墙之后、内容边界之前的一道额外限制：除个人设置等少数页面外一律 **403**，站主在后台把角色改为「会员」后才开始正常使用。
 
@@ -42,17 +42,18 @@
 
 | 领域 | 能力 |
 |------|------|
-| 账号 | **自助注册**：未登录访客在 `/register` 填邮箱即创建「访客」账号（用户名由邮箱本地部分自动生成），收到 48 小时有效的激活邮件；点链接设置密码后**自动登录为访客并进入个人设置**。**站主在后台「账号管理」把访客改为「会员」即完成开通**。也保留站主手动开号（SMTP 发激活邮件或一次性临时密码，首登强制改密）；五级角色 `guest / member / contributor / admin / owner`；只读测试账号与站点官方号；封禁（永久 / 按小时定时）与注销（内容保留，显示为「已注销用户」） |
-| 安全 | 字段级 AES-256-GCM 加密、HMAC 盲索引、启动密钥自检、TOTP 两步验证（管理岗强制）、一次性恢复码、登录与验证码限速、CSRF 全站开启；**附件防盗链**（仅本站来源页面可加载）与**引用主题可见性**校验；**后台路由越权统一 404**；**访客越权统一 403** |
+| 账号 | **自助注册**：未登录访客在 `/register` 填邮箱即创建「访客」账号（用户名由邮箱本地部分自动生成），收到 48 小时有效的激活邮件；点链接设置密码后**自动登录为访客并进入个人设置**。**站主在后台「账号管理」把访客改为「会员」即完成开通**。也保留站主手动开号（SMTP 发激活邮件或一次性临时密码，首登强制改密）；五级角色 `guest / member / contributor / admin / owner`；只读测试账号与站点官方号；**账号状态四态**（正常 / 封禁 / 未激活 / 已注销）；封禁支持永久 / 1 小时 / 1 天 / 7 天 / 30 天定时（到期自动解封）；注销后内容保留、显示为「已注销用户」，**不再出现在账号管理、不可解封** |
+| 安全 | 字段级 AES-256-GCM 加密、HMAC 盲索引、启动密钥自检、TOTP 两步验证（管理岗强制）、一次性恢复码、登录与验证码限速、CSRF 全站开启；**附件防盗链**（仅本站来源页面可加载）与**引用主题可见性**校验；**ClamAV 病毒扫描钩子**（配置 `CLAMD_ADDRESS` 后生效，命中病毒返回 400）；**后台路由越权统一 404**；**访客越权统一 403**（不存在的页面也 403）；**站点访问级别由 Cloudflare Worker 在服务端鉴权**，不靠前端隐藏 |
 | 内容 | 版块（可设**最低角色门槛**）、主题、楼层回复（软删除保留楼号）、编辑、置顶、加精、**主题可见性**（公开 / 私密 / 指定可见 / 对部分人隐藏，名单各 ≤20 人，回复继承主题）、每帖协议（跟随站点默认 / CC0 1.0 / CC BY 4.0 / CC BY-SA 4.0 / CC BY-NC-SA 4.0 / CC BY-NC-ND 4.0 / 保留所有权利）、Markdown + 白名单清洗、首页 / 版块**按时间 / 按热度**排序（热度 = 回复×3 + 主题点赞×4 + 精华 25，置顶永远最前） |
 | 图片 | 真实格式校验与加密落盘；选择后前端 canvas 裁剪（可「旋转 90°」、可「使用原图」跳过）；Markdown 图片对齐标记 `{align=left}` / `{align=center}` / `{align=right}`；头像统一为 256×256（裁剪过的只缩放 + 白底补方，不再二次裁切） |
 | 附件 | **任意文件类型**（含无扩展名、可执行文件），单文件 ≤20MB；上传后自动插入 `[文件名](/attachment/编号)`，可改名文字、移到正文任意位置、放多个；按下载方式返回，不在浏览器内联执行；保存主题 / 回复时记录**附件 → 主题引用**，被引用的附件要求至少能看到一个引用主题才可下载，未引用的附件登录即可 |
 | 代码卡片 | 主题页底部创建，`[[card:N]]` 在正文任意位置内嵌（每帖最多 7 个），iframe 沙箱 + 严格 CSP；下架保留原代码 |
+| 站点 | **贡献者 / 管理员 / 站主**可创建静态站点（「第一期 + 第二期」）：每个账号最多 **2** 个（站主不限）；站点含多个页面（Markdown 渲染或 **HTML 原样**，可直接上传 `.md` / `.html` 文件）、资源上传（单文件 ≤20MB）、预览、访问统计信标；访问级别 `public / member / contributor / owner` 由 Cloudflare Worker 调论坛接口在服务端鉴权；支持自定义域名；发布后地址为 `<slug>.sadscn.com`；发布流程：贡献者提交审核，管理员 / 站主可直接发布；内容写入 GitHub 私有仓库 `yh-yjsd/yh-yjsd-sadscn-sites`，由 Cloudflare Pages 构建（约 1 分钟生效） |
 | 互动 | @提及（用户名或昵称均可）、站内通知与未读角标、回复点赞与**主题点赞**（计入热度）、收藏、草稿自动保存、应用内解密搜索 |
 | 名称 | 用户名（英文数字连字符）+ 昵称（可中文），界面只显示昵称；滚动 5 个月 2 次改名额度，用户名与昵称共用 |
 | 治理 | 举报（永久保留，无删除接口）、举报处理备注与结果通知、发帖限额（按用户 × 版面，并支持按版面 / 角色的规则）、头像与代码卡片下架 |
 | 展示 | 深色/浅色主题、个人头衔与颜色（蓝色系限管理岗）、贡献者及以上可设背景 |
-| 运维 | 密钥在线轮换（含上传文件重加密）、WAL + 外键约束、SQLite 轻量自动迁移、站主 2FA 应急重置 |
+| 运维 | 密钥在线轮换（含上传文件重加密）、WAL + 外键约束、SQLite 轻量自动迁移、站主 2FA 应急重置、**离站加密备份脚本**（rclone + SQLite 在线备份 + 按天保留）、**服务器定时器每 5 分钟自动部署**（`git fetch` + `reset --hard` + 重启 + 发版本公告） |
 
 ---
 
@@ -69,6 +70,9 @@
 | 图片 | Pillow | 真实格式校验、头像归一化（256×256，裁剪过的只缩放补方） |
 | 2FA | pyotp + qrcode | TOTP，含 ±1 时间窗 |
 | WSGI | Waitress | 默认 4 线程，单进程 |
+| 站点托管 | GitHub 私有仓库 + Cloudflare Pages + Worker | 论坛把站点推送到仓库，Pages 构建静态页，Worker 做访问鉴权 |
+
+依赖版本锁定在 `requirements.txt`：Flask 3.1.2、Flask-WTF 1.2.2、Markdown 3.8.2、bleach 6.2.0、cryptography 44.0.2、Pillow 11.3.0、qrcode 8.2、waitress 3.0.2（另有 Flask-SQLAlchemy 3.1.1、Flask-Login 0.6.3、pyotp 2.9.0）。
 
 ---
 
@@ -76,7 +80,7 @@
 
 ### 环境要求
 
-- Python 3.11+（开发与验收在 3.13 上跑通；若用 3.13，`Pillow==10.4.0` 可能装不上，见[常见问题](#常见问题)）
+- Python 3.11+（开发与验收在 3.13 上跑通；`requirements.txt` 里的 Pillow 11.3 已提供 3.13 轮子）
 - 不需要 Node、不需要数据库服务
 
 ### 安装
@@ -130,7 +134,9 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 | `SITE_URL` | `https://90.example.com` | 生成激活/重置链接的基地址；以 `https://` 开头时自动开启 Secure Cookie |
 | `DOCS_URL` | `https://docs90.sadscn.com` | 未登录访问 `/about` 时 302 跳转的公开文档站地址（登录后改为站内渲染） |
 | `SESSION_COOKIE_SECURE` | 由 `SITE_URL` 推断 | 本地 http 调试可设 `0` |
+| `SESSION_COOKIE_DOMAIN` | 空 | 登录 Cookie 的域；生产设 `.sadscn.com`，让站点子域把登录态带给 Worker 与 `/api/site-auth` |
 | `TRUST_PROXY` | `0` | 反向代理后设为 `1`，从 `X-Forwarded-For` 取真实 IP |
+| `CLAMD_ADDRESS` | 空 | ClamAV `clamd` 地址（如 `127.0.0.1:3310`）；留空则跳过病毒扫描 |
 | `FORUM_DATA_DIR` | 项目根目录 | 数据目录 |
 | `FORUM_DB` | `<DATA_DIR>/forum.db` | 数据库路径 |
 | `FORUM_UPLOADS` | `<DATA_DIR>/uploads` | 上传目录 |
@@ -138,6 +144,9 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 | `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | 空 | 发信账号与默认发件人（可带显示名，如 `豆浆论坛 <admin@example.com>`） |
 | `MAIL_FROM_NOREPLY` | 空 | 密码类邮件（重置密码）的发件人；留空回退到 `MAIL_FROM` |
 | `CODECARD_MIN_ROLE` | `member` | 可用代码卡片的最低角色 |
+| `SITES_GITHUB_TOKEN` | 空 | 发布站点用的 GitHub fine-grained token（需要 `contents:write`；留空则发布失败并提示） |
+| `SITES_REPO` | `yh-yjsd/yh-yjsd-sadscn-sites` | 站点发布到的 Cloudflare Pages 私有仓库 |
+| `SITES_BRANCH` | `main` | 站点发布分支 |
 
 代码内约定（`app/config.py`）：`POST_INTERVAL_SECONDS=15`、`LOGIN_MAX_FAILURES=5`、`REPORT_DAILY_LIMIT=10`、`NAME_CHANGE_LIMIT=2`、`NAME_CHANGE_WINDOW_MONTHS=5`。
 
@@ -152,7 +161,8 @@ python run.py         # Waitress，默认 127.0.0.1:8000
 - 界面导览、浏览与搜索，**按时间 / 按热度排序**，以及**版块访问级别（最低角色）**
 - 发帖、Markdown 语法（含图片裁剪与旋转、对齐、正文内嵌代码卡片）、楼层规则、编辑与删除、**帖子可见性（给谁看 / 不给谁看）**、**帖子协议与站点版权**
 - 图片上传与头像处理、**任意类型附件（含无扩展名 / 可执行文件，≤20MB，按下载返回）**、**附件防盗链与引用主题可见性**、@提及与通知、收藏 / 草稿 / 点赞（含**主题点赞**）
-- 个人主页与设置（头像 / 头衔 / 背景 / 2FA）、**改名规则与额度**、**发帖限额（按用户 / 版面 / 角色）**、举报流程
+- 个人主页与设置（头像 / 头衔 / 背景 / 2FA）、**账号状态四态与定时封禁 / 注销**、**改名规则与额度**、**发帖限额（按用户 / 版面 / 角色）**、举报流程
+- **创建站点**（贡献者及以上）：新建站点与多页面（Markdown / HTML、上传 `.md` / `.html` 文件）、资源上传、预览、访问级别与自定义域名、提交审核与发布、访问统计
 - 隐私与安全建议、常见问题速查（完整 FAQ 见 [`docs/user/faq.html`](docs/user/faq.html)）
 
 同一份文档由 `/about` 路由渲染成站内「指南」页面（顶栏与页脚都有入口），**改 `docs/使用指南.md` 即改页面**，不需要改模板。未登录访问 `/about` 不会渲染站内页面，而是 302 到公开文档站（`DOCS_URL`）。**论坛站内只渲染用户文档；开发者文档只在公开文档站提供。**
@@ -213,13 +223,20 @@ app/
   limits.py       发帖限额：按用户 / 版面 / 角色的滚动时间窗配额与计数
   helpers.py      Markdown+bleach 渲染、@提及、限速、头衔颜色校验、分页
   mail.py         SMTP 发信（465 SSL / 587 STARTTLS），未配置时降级
-  auth.py         登录/退出、2FA、激活/找回、自助注册、改密、个人设置、改名、注册说明页
+  auth.py         登录/退出、2FA、激活/找回、自助注册、改密、个人设置、改名、注册说明页、注销
   forum.py        版块、主题、楼层、编辑、软删除、收藏、草稿、搜索、主页、沙箱、举报、指南页
-  admin.py        举报处理、版块、置顶加精、头像治理、代码卡片下架、发帖限额、站主账号管理、注册页说明编辑
+  admin.py        举报处理、版块、置顶加精、头像治理、代码卡片下架、发帖限额、站主账号管理、注册页说明编辑、站点审核
+  sitehub.py      贡献者站点：创建、页面编辑、资源上传、预览、访问级别 / 自定义域名、提交审核、发布
+  publisher.py    站点发布：渲染页面（Markdown / HTML）、打包资源、写入 GitHub 私有仓库
+  scan.py         ClamAV 病毒扫描钩子（CLAMD_ADDRESS，未配置则跳过；命中返回 infected）
   attachment.py   鉴权解密输出（内联/下载、nosniff）
-  api.py          点赞、上传、草稿、代码卡片、通知未读/已读
-  templates/      Jinja2 模板（含 base 与宏、深色模式、沙箱卡片）
+  api.py          点赞、上传、草稿、代码卡片、通知未读/已读、站点公开接口（site-resolve / site-auth / site-hit / whoami）
+  templates/      Jinja2 模板（含 base 与宏、深色模式、沙箱卡片、站点管理）
   static/         style.css / main.js / default-avatar.svg
+deploy/
+  worker-site.js  Cloudflare Worker：<slug>.sadscn.com / 自定义域名 → Pages，调论坛接口做服务端鉴权
+scripts/
+  backup_offsite.sh  离站加密备份：SQLite 在线备份 + uploads + .env，rclone 上传并按天保留
 docs/
   使用指南.md      用户手册唯一真源（同时由站内 /about 渲染）
   index.html       文档首页：用户 / 开发者两栏入口（GitHub Pages 源目录）
@@ -232,12 +249,12 @@ docs/
                    拆分前旧路径的跳转页（meta refresh 到 user/ 或 dev/）
 init_db.py        建表 + 站主 + 初始版块
 init_official.py  创建站点官方号 admin（密码同站主、2FA 独立）
-announce.py       以官方号在公告版发一条通知（发版时由部署脚本调用）
+announce.py       以官方号在公告版发一条通知（标题带提交编号；新公告取消旧公告加精；CC BY 4.0）
 run.py            Waitress 启动
 bootstrap.py      本地 .deps/ 引导（可选，不存在时无副作用）
 rotate_keys.py    密钥在线轮换（全量重加密 + 盲索引重建 + 上传文件重加密）
 reset_2fa.py      站主 2FA 应急重置（本机执行，写 audit.log）
-verify.py         端到端验收（332 项）
+verify.py         端到端验收（366 项）
 verify_ops.py     运维验收（10 项：轮换 / 旧密钥拒启动 / 初始化幂等）
 check_docs.py     文档站自检：递归扫描 docs/ 下所有 HTML 的内部链接、标签闭合与样式脚本引用
 ```
@@ -255,13 +272,15 @@ check_docs.py     文档站自检：递归扫描 docs/ 下所有 HTML 的内部�
                      └─ 管理岗未绑 2FA：只放行绑定页
 ```
 
-登录墙是"默认拒绝"的：`OPEN_ENDPOINTS` 白名单之外的所有路由都要求已登录且账号可用。白名单里是登录 / 2FA / 激活 / 找回、注册说明页 `/register`、使用指南 `/about` 与静态资源；`/about` 视图自身还会判断：未登录时 302 到 `DOCS_URL`（公开文档站），登录后才渲染 `docs/使用指南.md`。登录成功后再过 `GUEST_ALLOWED`（访客白名单）与测试账号只读拦截，访客越权统一 403。
+登录墙是"默认拒绝"的：`OPEN_ENDPOINTS` 白名单之外的所有路由都要求已登录且账号可用。白名单里是登录 / 2FA / 激活 / 找回、注册说明页 `/register`、使用指南 `/about`、静态资源，以及**站点公开接口** `/api/site-resolve`、`/api/site-auth`、`/api/site-hit`、`/api/whoami`（Cloudflare Worker 在没有浏览器 Cookie 的场景下也要能调用）；`/about` 视图自身还会判断：未登录时 302 到 `DOCS_URL`（公开文档站），登录后才渲染 `docs/使用指南.md`。登录成功后再过 `GUEST_ALLOWED`（访客白名单）与测试账号只读拦截，访客越权统一 403。
 
 ### 字段级加密
 
 `models.Encrypted` 是一个 SQLAlchemy `TypeDecorator`：写入时 `AES-256-GCM(明文)`，读出时解密，业务代码看到的是普通字符串。
 
 加密覆盖：用户名、昵称、邮箱、头衔、TOTP 密钥、主题标题与正文、回复正文、草稿、附件原名、代码卡片代码、举报补充说明与处理备注。
+
+**例外**：站点（`sites`）的名称、描述、slug、页面内容（`site_pages`）与资源文件名是明文——它们最终要发布成公开静态页，无法加密；站点资源文件本体仍以密文落盘，发布时才解密。因此站点页面里不要放密码、密钥等敏感信息。
 
 因为密文无法直接比较，用户名/昵称/邮箱额外存一列 `*_bidx`：`HMAC-SHA256(BIDX_KEY, 规范化值)`。它只能回答"是否同一个人"，不能反推原文——登录、@提及、唯一性校验都走盲索引。
 
@@ -282,15 +301,33 @@ check_docs.py     文档站自检：递归扫描 docs/ 下所有 HTML 的内部�
 | 头衔与颜色 | — | — | ✓ | ✓ | ✓ |
 | 全站背景（颜色 / 图片） | — | — | ✓ | ✓ | ✓ |
 | 个人主页背景 | — | ✓ | ✓ | ✓ | ✓ |
+| 创建 / 管理自己的站点（最多 2 个，站主不限） | — | — | ✓ | ✓ | ✓ |
+| 站点审核 / 发布他人提交的站点 | — | — | — | ✓ | ✓ |
 | 举报处理 / 置顶加精 / 下架卡片 / 发帖限额 | — | — | — | ✓ | ✓ |
 | 开号 / 封禁 / 改角色 / 重置密码 | — | — | — | — | ✓ |
 | 强制 2FA | — | — | — | ✓ | ✓ |
 
-访客访问白名单外的页面（包括首页、版块、主题、搜索、附件等）一律 **403 错误页**，不是 404；这与后台越权统一 404 的语义不同：访客身份是公开的“已注册未开通”状态，直说没有权限即可，不需要隐藏页面是否存在。
+访客访问白名单外的页面（包括首页、版块、主题、搜索、附件，甚至不存在的地址）一律 **403 错误页**，不是 404；这与后台越权统一 404 的语义不同：访客身份是公开的“已注册未开通”状态，直说没有权限即可，不需要隐藏页面是否存在。
 
 蓝色系（HSV 色相 180°~270° 且饱和度 ≥0.2）头衔只有管理岗可以拥有，服务端校验，不是靠前端隐藏。
 
 后台路由（`/admin` 系列）对越权访问统一返回 **404** 而不是 403：普通会员打不开任何后台页面，管理员也打不开站主专属页面（开号、封禁、改角色、重置 2FA、注销、编辑注册说明等），页面都显示「页面不存在」，不暴露后台结构。
+
+### 账号状态与定时封禁
+
+`User.account_state` 把账号分成四种状态，后台「账号管理」直接显示对应徽标：
+
+| 状态 | 判定 | 说明 |
+|------|------|------|
+| 正常（active） | `is_active=1` 且未注销 | 可正常登录使用 |
+| 封禁（banned） | `is_active=0` 且有 `password_hash` | 无法登录；已有会话在下一次请求时被清掉 |
+| 未激活（pending） | `is_active=0` 且没有 `password_hash`（还在等激活邮件） | 自助注册或站主邮件开号后的初始状态 |
+| 已注销（deleted） | `is_deleted=1` | 内容保留，展示名统一为「已注销用户」 |
+
+- **定时封禁**：站主在账号行内选「永久 / 1 小时 / 1 天 / 7 天 / 30 天」封禁，定时封禁写入 `users.banned_until`；到期后登录或下一次请求时**自动解封**，也可以随时手动解封。
+- **已注销**：登录即失效、邮箱 / TOTP / 头像等敏感信息清空；**不再出现在账号管理列表**，且 `/admin/users/<uid>/unban` 对已注销账号直接 404，**不可解封**、不可恢复。
+- 站主账号受保护不能封禁 / 注销；站点官方号不受站主管辖（封禁、降级、重置等都返回 403）；注销自己需要验证当前密码，站主与官方号不能自助注销。
+
 
 ### 列表排序与主题热度
 
@@ -409,7 +446,23 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 - **被主题引用的附件按主题可见性鉴权**：保存 / 编辑主题与回复时，`app/forum.py::_sync_attachment_topics()` 扫描正文里出现的 `/attachment/<id>`，把「附件 → 主题」引用关系重建进 `attachment_topics`。下载时若该附件被至少一个主题引用，要求当前用户**至少能看到其中一个引用它的主题**（主题已删除或不可见都不算），否则 404；没被任何主题引用的附件（如头像、背景、旧帖残留）仍只需登录 + 同源 Referer；
 - 防盗链：校验 `Referer` 的 host 必须等于当前站点 host。复制地址直接打开（无 `Referer`）、外站页面引用（跨站 `Referer`）一律 404，不暴露资源是否存在；
 - 附件本体用 `DATA_ENC_KEY` 整体加密落盘，库里只存随机 `stored_name`，原名加密保存；
+- **ClamAV 病毒扫描钩子**：上传内容先交给 `app/scan.py::scan_bytes()` 扫描；配置了 `CLAMD_ADDRESS`（如 `127.0.0.1:3310`）时通过 clamd `INSTREAM` 扫描，命中病毒直接 **400 拒绝**并记日志；没配置或 clamd 不可用则安全跳过，不拖垮上传；
 - 但浏览器「另存图像」**技术上无法禁止**：保存的是已经加载并解密到本地的副本，服务端只能在请求层面限制来源。想保护图片，不要上传敏感原图，必要时加可见水印。
+
+### 站点子系统（第一期 + 第二期）
+
+贡献者及以上可以创建自己的**静态站点**，与论坛内容完全分离，最终托管在 Cloudflare Pages：
+
+- **创建规则**：`can_create_sites()` 要求角色 rank ≥ 2（贡献者 / 管理员 / 站主）；非站主每个账号最多 `MAX_SITES_PER_USER = 2` 个站点，站主不限；站点标识 `slug` 为 2~40 位小写字母 / 数字 / 连字符且首尾为字母或数字，全站唯一，发布后地址为 `https://<slug>.sadscn.com/`。
+- **页面**（`site_pages`）：每个站点可加多个页面，页面标识 2~60 位小写字母 / 数字 / 连字符，标题 1~120 字，排序值小的在前。内容有两种模式：`markdown`（用论坛同一套 Markdown 渲染）与 `html`（**原样输出**，不做 bleach 清洗）；也可以直接上传 `.md` / `.markdown` / `.html` / `.htm` 文件（UTF-8，≤2MB），按扩展名自动判定模式并覆盖编辑框内容。
+- **资源**（`site_assets`）：任意类型文件，单文件 ≤20MB，作为 `attachments(kind=file)` 加密落盘并关联站点；发布时随站点打包到 `assets/`，页面里可用 `/attachment/<id>` 引用（发布时改写成仓库内相对路径，单文件超过 5MB 的资源会被跳过）。管理页可移除资源关联。
+- **预览**：`/sites/<sid>/preview/<pid>` 用与发布相同的渲染逻辑即时输出单页 HTML，仅站点所有者与管理员可看。
+- **访问级别**（`sites.access`）：`public` 所有人 / `member` 登录会员 / `contributor` 贡献者及以上 / `owner` 仅站主；真正生效靠 Worker 请求论坛的 `/api/site-auth`（见下），改完立即生效，不需要重新发布。
+- **自定义域名**（`sites.custom_domain`）：保存后在 Cloudflare 给该域名加 Worker 路由，Worker 会用 `/api/site-resolve?host=` 反查站点 slug。
+- **访问统计**（`site_hits`）：发布页末尾加载 1×1 GIF 信标 `/api/site-hit?site=<slug>&path=<路径>`，按「站点 × 路径」累计次数；站点管理页显示总访问与 Top 20 路径。
+- **登录态展示**：发布页用 `fetch("/api/whoami")` 显示「已登录：昵称 / 未登录」；`/api/whoami` 只对 `*.sadscn.com` 与 `*.pages.dev` 来源放行 CORS。
+- **发布流程**：贡献者建好页面后点「提交审核」，站点状态从 `draft` 变为 `review`；管理员 / 站主在「后台 → 站点审核」里「通过并发布」或「退回草稿」；管理员 / 站主也可以直接点「立即发布」。发布时 `app/publisher.py::publish_site()` 把每个页面渲染成 `sites/<slug>/<page>.html`（第一页同时写 `index.html`）连同资源，通过 GitHub Contents API 写入私有仓库 `yh-yjsd/yh-yjsd-sadscn-sites`（需 `SITES_GITHUB_TOKEN`，`SITES_REPO` / `SITES_BRANCH` 可覆盖），由 Cloudflare Pages 构建，通常约 1 分钟生效；没有 Token 或没有页面时发布失败，站点保持原状态并回显原因。
+- **Worker**：`deploy/worker-site.js` 绑定路由 `*.sadscn.com/*`，环境变量 `PAGES_ORIGIN`（Pages 项目地址）与 `FORUM_ORIGIN`（论坛地址）。`<slug>.sadscn.com` 直接从 host 取 slug；自定义域名走 `/api/site-resolve`；`09` / `www` / `docs90` / `ssh` / `mail` / `admin` / `api` 等保留子域与非站点域名交回源站。每个请求把 Cookie 转发给 `/api/site-auth`，返回 `allowed=false` 时由 Worker 渲染 403 页；论坛不可达时按放行处理，避免论坛抖动导致全部站点 522 / 不可用。
 
 ### 其他约定
 
@@ -425,7 +478,7 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 
 | 表 | 用途 | 关键列 |
 |----|------|--------|
-| `users` | 账号 | `username_enc` / `username_bidx` / `nickname_enc` / `nickname_bidx` / `email_enc` / `password_hash` / `role`（guest/member/contributor/admin/owner） / `totp_secret_enc` / `is_deleted`、`banned_until`（注销 / 定时封禁） |
+| `users` | 账号 | `username_enc` / `username_bidx` / `nickname_enc` / `nickname_bidx` / `email_enc` / `password_hash` / `role`（guest/member/contributor/admin/owner） / `totp_secret_enc` / `is_active` / `is_deleted` + `deleted_at`（注销） / `banned_until`（定时封禁到期时间） |
 | `meta` | 键值元数据 | `enc_check` 密钥指纹；`register_intro` 注册页说明（公开文案，明文 Markdown，不加密） |
 | `boards` | 版块 | `slug`、`sort_order`、`min_role`（访问级别：member/contributor/admin/owner） |
 | `topics` | 主题 | `board_id`、`author_id`、`title_enc`、`content_enc`、`license`（协议，NULL=跟随站点默认）、`visibility`（public/private/allow/deny）、`is_pinned/is_digest/is_deleted`、`last_reply_at` |
@@ -433,8 +486,12 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `posts` | 回复（楼层） | `topic_id` + `floor` 唯一、`content_enc` |
 | `likes` / `topic_likes` / `favorites` | 回复点赞 / 主题点赞 / 收藏 | 复合主键（`likes` 为 `user_id + post_id`，`topic_likes` 为 `user_id + topic_id`）；主题点赞数参与热度计算 |
 | `drafts` | 草稿 | `user_id`、`board_id`、加密标题正文 |
-| `attachments` | 附件元数据 | `stored_name`（随机名）、`orig_name_enc`、`mime`、`size`、`kind`（image/file/avatar/site_bg/profile_bg） |
+| `attachments` | 附件元数据 | `stored_name`（随机名）、`orig_name_enc`、`mime`、`size`、`kind`（image/file/avatar/site_bg/profile_bg）；站点资源也以 `kind=file` 存在这里 |
 | `attachment_topics` | 附件 → 主题引用 | `attachment_id` + `topic_id` 复合主键；保存 / 编辑主题与回复时按正文 `/attachment/<id>` 重建，下载附件时按它判断“至少能看到一个引用主题” |
+| `sites` | 站点 | `owner_id`、`slug`（唯一，发布后成 `<slug>.sadscn.com`）、`name` / `description`、`status`（draft / review / published / offline）、`access`（public/member/contributor/owner）、`custom_domain`、`domain`、`repo_path`、`published_at`；名称与描述为明文 |
+| `site_pages` | 站点页面 | `site_id` + `slug` 唯一、`title`、`content`（明文，Markdown / HTML 原文）、`mode`（markdown / html）、`sort_order`、`updated_at` |
+| `site_assets` | 站点资源关联 | `site_id` + `attachment_id` 唯一、`name`（明文显示名）；资源本体仍走 `attachments` 加密落盘 |
+| `site_hits` | 站点访问统计 | `site_id` + `path` 唯一、`count`、`updated_at`；由 1×1 GIF 信标累加 |
 | `code_cards` | 代码卡片 | `topic_id`、可空 `post_id`、加密 html/css/js、`is_disabled` |
 | `reports` | 举报（永不可删） | `target_type` + 逻辑外键 `target_id`、`reason`、`status`、`handle_note_enc` |
 | `notifications` | 站内通知 | `kind`（mention/report）、`topic_id` / `post_id` / `report_id` |
@@ -443,6 +500,8 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `name_changes` | 改名记录 | `user_id`、`kind`、`changed_at` |
 | `post_limits` | 按用户的发帖限额 | `user_id` + 可空 `board_id`、`max_posts`、`window_seconds`、`is_enabled` |
 | `board_limits` | 按版面 / 角色的发帖限额 | 可空 `board_id`、可空 `role`（空=全部用户）、`max_posts`、`window_seconds` |
+
+共 **24** 张表。除 `meta` 的公开文案与站点四张表（`sites` / `site_pages` / `site_assets` / `site_hits`）外，用户内容列一律走 `Encrypted` 密文列；站点页面与描述之所以明文，是因为它们要原样发布到 Cloudflare Pages。
 
 ---
 
@@ -467,6 +526,15 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/about` | GET | 使用指南：未登录 302 到 `DOCS_URL`，登录后渲染 `docs/使用指南.md` | 公开 |
 | `/report` | POST | 举报 | 登录 |
 | `/sandbox/<cid>` | GET | 代码卡片沙箱 | 登录 |
+| `/sites/` | GET | 我的站点列表（显示配额与发布地址） | 贡献者及以上 |
+| `/sites/new` | GET/POST | 新建站点（slug / 名称 / 描述） | 贡献者及以上（每人 ≤2 个，站主不限） |
+| `/sites/<sid>` | GET/POST | 站点管理：页面列表 + 添加页面（Markdown / HTML / 上传文件） | 站点所有者 / 管理岗 |
+| `/sites/<sid>/pages/<pid>` | GET/POST | 编辑 / 删除页面 | 站点所有者 / 管理岗 |
+| `/sites/<sid>/preview/<pid>` | GET | 预览页面（与发布共用渲染逻辑） | 站点所有者 / 管理岗 |
+| `/sites/<sid>/assets`、`/sites/<sid>/assets/<aid>/delete` | POST | 上传 / 移除站点资源（任意类型，单文件 ≤20MB） | 站点所有者 / 管理岗 |
+| `/sites/<sid>/settings` | POST | 设置访问级别与自定义域名 | 站点所有者 / 管理岗 |
+| `/sites/<sid>/submit` | POST | 提交审核（站点至少一个页面） | 站点所有者 / 管理岗 |
+| `/sites/<sid>/publish` | POST | 发布到 Cloudflare Pages（管理员 / 站主可直接发布；贡献者需审核通过后才能再发布） | 站点所有者 / 管理岗 |
 | `/attachment/<aid>` | GET | 解密输出附件（需本站 `Referer`，否则 404；`kind=file` 按下载返回，其余内联）；被主题引用时要求至少能看到一个引用主题 | 登录（访客 403；被引用附件的引用主题需对当前用户可见） |
 | `/login`、`/login/2fa` | GET/POST | 登录与两步验证 | 公开 |
 | `/register` | GET/POST | 注册说明页 + 自助注册：填邮箱即创建访客账号并发 48 小时激活邮件；已存在邮箱按状态发激活 / 重置邮件 | 公开（已登录访问 404） |
@@ -488,6 +556,10 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/api/codecard` | POST | 创建代码卡片 |
 | `/api/notifications/unread` | GET | 未读数 |
 | `/api/notifications/read` | POST | 标记已读 |
+| `/api/site-resolve` | GET | 自定义域名反查站点 slug（仅返回 `published` 站点；Worker 调用，公开） |
+| `/api/site-auth` | GET | Worker 服务端鉴权：按站点访问级别 + 当前登录态返回 `allowed` / `access` / `logged_in`（公开） |
+| `/api/site-hit` | GET | 1×1 GIF 访问统计信标，按「站点 × 路径」累加（公开） |
+| `/api/whoami` | GET/OPTIONS | 站点读取当前登录态；CORS 仅放行 `*.sadscn.com` 与 `*.pages.dev`（公开） |
 
 ### 管理后台
 
@@ -501,6 +573,8 @@ img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; bas
 | `/admin/users/<uid>/avatar/reset` | POST | 重置头像 | 管理岗 |
 | `/admin/limits`、`/admin/limits/<uid>` | GET/POST | 发帖限额列表 / 编辑 | 管理岗 |
 | `/admin/limits/<uid>/<lid>/toggle`、`/delete` | POST | 启用停用 / 删除限额 | 管理岗 |
+| `/admin/sites` | GET | 站点审核列表（状态、页面数、归属） | 管理岗 |
+| `/admin/sites/<sid>/approve`、`/admin/sites/<sid>/reject` | POST | 通过并发布 / 退回草稿 | 管理岗 |
 | `/admin/users`、`/admin/users/new` | GET/POST | 账号列表 / 手动开号（可选的开号方式） | 站主 |
 | `/admin/register` | GET/POST | 编辑注册说明页正文（Markdown，存 `meta.register_intro`） | 站主 |
 | `/admin/users/<uid>/{ban,unban,delete,role,title,identity,reset,2fa/reset}` | POST | 封禁 / 解封 / 注销、改角色（下拉含「访客」，改为「会员」即完成开通）与身份、头衔、重置密码与 2FA | 站主 |
@@ -548,12 +622,12 @@ check("名字", 条件, 实际值)          # 直接追加；脚本最后统一�
 ## 测试与验收
 
 ```bash
-python verify.py        # 332 项端到端检查
+python verify.py        # 366 项端到端检查
 python verify_ops.py    # 10 项运维检查（需先跑 verify.py）
 python check_docs.py    # 文档站自检（递归检查 docs/ 下所有 HTML）
 ```
 
-`verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、图片对齐标记、正文内嵌代码卡片及 7 个上限、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、测试账号只读、站点官方号、**自助注册与访客权限**（公开访问 / 已登录 404 / 说明可编辑 / 新邮箱自动建访客账号 / 激活邮件 / 激活后自动登录并跳个人设置 / 访客访问首页与版块 403 / 站主改为会员后恢复 / 未配 SMTP 与邮箱格式校验）、指南页渲染、登录限速、密文落库抽样、**版块访问级别**（四种门槛的创建 / 修改 / 越权 404）、**主题可见性**（private / allow / deny、名单上限与不存在用户、回复继承、列表 / 搜索 / 收藏 / 个人主页过滤）、**`/about` 未登录 302 到文档站**、**热度排序**（首页 / 版块 `?sort=hot`、非法参数回退按时间）、**主题点赞**（点赞 / 取消与计数、按钮渲染）、**附件**（任意扩展名 / 无扩展名 / 可执行文件按下载返回、防盗链无 Referer 与跨站 404、**attachment_topics 引用记录与“至少能看到一个引用主题”鉴权**）、**后台越权 404**。
+`verify.py` 覆盖：登录墙与 CSRF、首登改密、TOTP 全流程（错误码 / 恢复码一次性 / 重绑）、角色权限矩阵、头衔颜色、发帖与楼层、编辑删除、举报与通知、上传校验、图片对齐标记、正文内嵌代码卡片及 7 个上限、代码卡片沙箱、搜索、改名额度与昵称登录、发帖限额、测试账号只读、站点官方号、**自助注册与访客权限**（公开访问 / 已登录 404 / 说明可编辑 / 新邮箱自动建访客账号 / 激活邮件 / 激活后自动登录并跳个人设置 / 访客访问首页与版块 403 / **访客访问不存在页面也是 403** / 站主改为会员后恢复 / 未配 SMTP 与邮箱格式校验）、**账号四态与定时封禁 / 注销**（封禁到期自动解封 / 未激活与封禁区分 / 注销后展示名与状态 / 已注销不能解封且不出现在账号列表 / 自助注销需验密）、指南页渲染、登录限速、密文落库抽样、**版块访问级别**（四种门槛的创建 / 修改 / 越权 404）、**主题可见性**（private / allow / deny、名单上限与不存在用户、回复继承、列表 / 搜索 / 收藏 / 个人主页过滤）、**`/about` 未登录 302 到文档站**、**热度排序**（首页 / 版块 `?sort=hot`、非法参数回退按时间）、**主题点赞**（点赞 / 取消与计数、按钮渲染）、**附件**（任意扩展名 / 无扩展名 / 可执行文件按下载返回、防盗链无 Referer 与跨站 404、**attachment_topics 引用记录与“至少能看到一个引用主题”鉴权**）、**站点**（会员访问 403 / 贡献者创建与配额 / 添加页面 / 提交审核 / 未配 Token 发布失败保留待审核 / 管理员直接发布 / 公开接口不被登录墙拦截 / 访问级别与 site-auth / 自定义域名与 site-resolve / site-hit 统计 / 资源上传 / HTML 页面与预览 / whoami 与 CORS）、**后台越权 404**。
 
 `verify_ops.py` 覆盖：密钥轮换后可读、旧密钥拒绝启动、盲索引可查、上传文件可解密、`init_db.py` 幂等。
 
@@ -573,12 +647,84 @@ ExecStart=/opt/forum/venv/bin/python /opt/forum/run.py
 Restart=always
 ```
 
-Nginx 负责 TLS 与 `client_max_body_size 21m`，并 `proxy_set_header X-Forwarded-For`；应用侧设 `TRUST_PROXY=1`，`SITE_URL` 用 https 域名（自动开启 Secure Cookie）。
+`.env` 至少要有 `SECRET_KEY` / `DATA_ENC_KEY` / `BIDX_KEY` / `OWNER_INIT_PASSWORD` / `SITE_URL`；要启用站点功能还要 `SITES_GITHUB_TOKEN` / `SITES_REPO` / `SITES_BRANCH` / `SESSION_COOKIE_DOMAIN=.sadscn.com`，可选 `CLAMD_ADDRESS`。
 
-### 备份与应急
+### 反向代理与登录 Cookie
+
+Nginx 负责 TLS 与 `client_max_body_size 21m`（应用侧 `MAX_CONTENT_LENGTH = 22MB`，留余量），并 `proxy_set_header X-Forwarded-For`；应用侧设 `TRUST_PROXY=1`、`SITE_URL` 用 https 域名（自动开启 Secure Cookie）。
+
+站点子域（`<slug>.sadscn.com`）要复用论坛登录态，生产环境必须：
+
+```ini
+# /opt/forum/.env
+SESSION_COOKIE_DOMAIN=.sadscn.com
+SESSION_COOKIE_SECURE=1
+```
+
+应用固定 `SESSION_COOKIE_SAMESITE=None`，Worker 才能把浏览器带来的 Cookie 转给 `/api/site-auth` 做服务端鉴权；因此**整站必须走 HTTPS**。同时注意 `.sadscn.com` 下所有子域（含 `09` / `docs90` / `ssh` 等保留子域）会共享这份登录 Cookie，只应在自己控制全部子域的域名下这样配置。
+
+### 定时部署与版本公告
+
+生产按「服务器定时器每 5 分钟拉取一次」自动发版：`git fetch` → `git reset --hard` → 重启服务 → 发版本公告。示例：
 
 ```bash
-# 数据库（一致性快照）
+#!/usr/bin/env bash
+# /opt/forum/deploy.sh（由 systemd timer 每 5 分钟执行一次，日志进 journal）
+set -euo pipefail
+cd /opt/forum
+git fetch --quiet origin main
+git reset --hard --quiet origin/main
+systemctl restart forum
+COMMIT="$(git rev-parse --short HEAD)"
+SUBJECT="$(git log -1 --pretty=%s)"
+/opt/forum/venv/bin/python announce.py --commit "$COMMIT" \
+  --title "版本更新：$SUBJECT" \
+  --body "自动部署 ${COMMIT}：${SUBJECT}"
+```
+
+```ini
+# /etc/systemd/system/forum-deploy.timer（节选）
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+```
+
+- `git reset --hard` 会丢弃服务器上的本地代码改动；`.env`、`forum.db`、`uploads/` 都在 `.gitignore` 里，不受影响——**不要在服务器上直接改代码**，改完要提交回仓库。
+- 公告由站点官方号发布，标题会带上 commit（`版本更新：<commit> <提交标题>`）；`announce.py` 把公告协议固定为 `cc-by`（**CC BY 4.0**），只加精不置顶，并且**每发一篇新公告自动取消旧公告的加精**，精华区只保留最新一篇。
+- 公告正文由部署脚本传入，建议写清本次变更；发布失败看 `journalctl -u forum-deploy` 与 `journalctl -u forum`。
+
+### 站点托管（Cloudflare Pages + Worker）
+
+1. **私有仓库**：GitHub 私有仓库 `yh-yjsd/yh-yjsd-sadscn-sites`（可用 `SITES_REPO` 改），站点文件写在 `sites/<slug>/` 下；服务器 `.env` 里的 `SITES_GITHUB_TOKEN` 需要该仓库的 **fine-grained token，权限 `contents:write`**。
+2. **Cloudflare Pages**：项目连接该私有仓库，构建输出为仓库根目录（站点是纯静态文件，不需要构建命令）；论坛发布后由 Pages 自动构建，通常约 1 分钟生效。
+3. **Cloudflare Worker**：部署 `deploy/worker-site.js`，路由 `*.sadscn.com/*`；环境变量 `PAGES_ORIGIN`（Pages 项目地址，如 `https://sadscn-sites.pages.dev`）与 `FORUM_ORIGIN`（论坛地址，如 `https://09.sadscn.com`）。Worker 把 `<slug>.sadscn.com` 映射到 Pages 的 `/sites/<slug>/`，并在服务端调用 `/api/site-auth` 做访问级别鉴权。
+4. **保留子域**：`09` / `www` / `docs90` / `ssh` / `mail` / `admin` / `api` 不会当作站点 slug，Worker 会把它们交回源站；站点 slug 也不要占用这些名字。
+5. **自定义域名**：在 Cloudflare 给该域名（或子域）添加一条指向同一个 Worker 的路由——当前 Worker 路由只覆盖 `*.sadscn.com/*`，**自定义域名必须额外加路由**；然后在站点「设置 → 自定义域名」填完整域名，Worker 会用 `/api/site-resolve?host=` 反查站点 slug。
+6. **源站直连**：Worker 只保护绑定域名；如果 Cloudflare Pages 项目域名（`*.pages.dev`）可被公开访问，知道地址就能绕过 Worker 的访问级别。受限站点建议再加 Cloudflare Access 或额外的访问策略。
+
+### 离站加密备份
+
+`scripts/backup_offsite.sh` 做「SQLite 在线备份 + uploads + .env，打包后经 rclone 加密上传」：
+
+```bash
+# /etc/forum-backup.env（权限 600）
+FORUM_DIR=/opt/forum
+BACKUP_REMOTE=offsite:sadscn-forum-backup
+RCLONE_CRYPT_REMOTE=offsite-crypt:sadscn-forum-backup   # 可选：rclone crypt 远程
+RETAIN_DAYS=30
+
+# 建议 systemd timer 每日 03:30 执行，日志写 /var/log/forum-backup.log
+/opt/forum/scripts/backup_offsite.sh
+```
+
+脚本依赖 `rclone` / `sqlite3` / `tar`，用 `sqlite3 ".backup"` 做在线一致性快照，按日期目录名清理超过保留天数的旧备份；`.env` 含三把密钥，**务必用 rclone crypt 加密后再上传**。
+
+### 应急操作
+
+```bash
+# 手工一致性备份（无 rclone 时的兜底）
 sqlite3 forum.db ".backup '/backup/forum-$(date +%F).db'"
 tar czf /backup/uploads-$(date +%F).tgz uploads/
 
@@ -588,6 +734,10 @@ OLD_DATA_ENC_KEY=… NEW_DATA_ENC_KEY=… OLD_BIDX_KEY=… NEW_BIDX_KEY=… pyth
 # 站主设备全丢（需服务器控制权，写 audit.log）
 python reset_2fa.py owner
 ```
+
+### 可选的 ClamAV
+
+安装 `clamav-daemon` 后，在 `.env` 里设置 `CLAMD_ADDRESS=127.0.0.1:3310`，上传的图片 / 附件会先经 clamd 扫描，命中病毒返回 **400** 并记日志；未配置、或 clamd 临时不可用时安全跳过（只记一次 warning），不阻塞上传。
 
 ---
 
@@ -604,7 +754,10 @@ python reset_2fa.py owner
 - 刚注册的访客只能访问个人设置等白名单页面，其它端点统一 403；
 - 后台路由越权统一 404，不暴露后台存在；
 - 管理岗强制 2FA，站主账号行写保护（不能封禁/降级/重置 2FA）；
-- 举报记录只增不删。
+- 举报记录只增不删；
+- 上传内容先过 ClamAV 扫描钩子（配置 `CLAMD_ADDRESS` 后生效，命中即 400 拒绝）；
+- 站点访问级别在 **Cloudflare Worker 服务端**判定（调 `/api/site-auth`），不在页面里做前端隐藏；`/api/whoami` 的 CORS 只放行 `*.sadscn.com` 与 `*.pages.dev`；
+- 站点发布的 GitHub token 只需要目标私有仓库的 `contents:write`，令牌只放服务器 `.env`（权限 600），不进仓库、不进日志。
 
 **已知取舍**
 
@@ -617,6 +770,10 @@ python reset_2fa.py owner
 | 恢复码 | 10 个一次性 | 全部用完只能管理员重置 2FA |
 | 附件防盗链 | 校验 `Referer` + 引用主题可见性 | 浏览器「另存图像」无法禁止；复制地址直开 / 外站引用已 404；未被任何主题引用的附件登录即可下载 |
 | 访客开通 | 自助注册自动建 guest 账号，需站主手动升级为 member | 站主需人工审核；开通前访客除个人设置外全部 403 |
+| 站点鉴权 | Worker 调论坛 `/api/site-auth`，论坛不可达时**放行** | 论坛抖动 / 故障期间，受限站点可能短暂可访问；可用性优先 |
+| 站点内容 | 页面 Markdown / HTML 与描述明文存储并发布到 GitHub / Pages | 站点页面不要放密码、密钥、内部地址等敏感信息 |
+| 页面直连 | Worker 只保护绑定域名；Pages 源站（`*.pages.dev`）若可公开访问可绕过鉴权 | 敏感站点建议追加 Cloudflare Access 或访问策略 |
+| 访问统计 | 1×1 GIF 信标，无去重 / 无防刷 | 只能看相对趋势，不是精确 PV |
 
 ---
 
@@ -629,7 +786,7 @@ A：拿不到 `DATA_ENC_KEY` 就读不出任何内容；但上传的图片、`st
 A：`init_db.py` 不会覆盖已有站主。可在服务器上用 Flask shell 重置：`python -c "from app import create_app, db; ..."`，或直接用 `reset_2fa.py` 处理 2FA 后走找回流程。
 
 **Q：本地 Python 3.13 装不上 Pillow？**
-A：`requirements.txt` 锁定的是方案版本（Pillow 10.4.0 无 3.13 轮子）。可临时放宽 `Pillow` 或换 3.11/3.12 虚拟环境。
+A：当前 `requirements.txt` 锁定 **Pillow 11.3.0**，已提供 Python 3.13 轮子；若仍失败，先升级 pip（`python -m pip install -U pip`）或改用 3.11 / 3.12 虚拟环境。旧版本 Pillow 10.4.0 没有 3.13 轮子的问题已随依赖升级解决。
 
 **Q：能部署到多进程吗？**
 A：可以，但要把内存限速换成 Nginx 或 Redis 级别；SQLite 建议保持单写入者（WAL 已足够小流量）。
@@ -646,8 +803,20 @@ A：先确认已用激活邮件里的账号名登录成功（能打开 `/setting
 **Q：为什么我访问 `/about` 被跳到了另一个站点？**
 A：未登录访问 `/about` 会 302 到公开文档站（`DOCS_URL`，默认 <https://docs90.sadscn.com>）；登录后同一地址在站内渲染 `docs/使用指南.md`。
 
+**Q：账号的「正常 / 封禁 / 未激活 / 已注销」是什么意思？**
+A：后台账号管理按四种状态展示：**正常**可正常使用；**封禁**无法登录，站主可以设 1 小时 / 1 天 / 7 天 / 30 天或永久，定时封禁到期后登录或下一次请求会自动解封；**未激活**是已建号但还没通过激活邮件设置密码，需要重发激活邮件或联系站主；**已注销**不可恢复、不可解封，也不再出现在账号管理列表，历史内容保留并显示为「已注销用户」。
+
 **Q：为什么直接打开图片地址是 404？「另存图像」能禁止吗？**
 A：附件输出要求 `Referer` 来自本站：复制地址直开（无 Referer）或外站引用都会 404，站内页面内嵌则正常；若附件被主题引用，还要求你能看到至少一个引用它的主题。但「另存图像」无法在技术上禁止——浏览器保存的是已加载到本地的副本。想保护图片请勿上传敏感原图，必要时加水印。
+
+**Q：谁能创建站点？发布后多久生效？**
+A：贡献者、管理员、站主可以创建站点（每个账号最多 2 个，站主不限）。站点地址是 `https://<slug>.sadscn.com/`；发布后内容会写入 GitHub 私有仓库并由 Cloudflare Pages 构建，**通常约 1 分钟生效**，刚发布时先等 1~2 分钟再刷新。
+
+**Q：为什么我的站点打不开，显示 403 或 522？**
+A：**403** 是访问级别不满足：站点设成了「仅登录会员 / 仅贡献者及以上 / 仅站主」，而当前浏览器没有论坛登录态或角色不够；先到 `https://09.sadscn.com/login` 登录，再访问站点（登录 Cookie 由 `SESSION_COOKIE_DOMAIN=.sadscn.com` 共享到子域）。**522** 是 Cloudflare 连不到源站：通常是论坛或 Pages 暂时不可达、Worker 环境变量（`PAGES_ORIGIN` / `FORUM_ORIGIN`）配错，或自定义域名没加 Worker 路由；先等几分钟，仍不行请联系站主看 Worker 与 Pages 状态。
+
+**Q：自定义域名怎么配？**
+A：三步：① 在 Cloudflare 把该域名（或子域）接入同一账号，并给它添加一条指向同一个 Worker 的路由（当前 Worker 路由只覆盖 `*.sadscn.com/*`，自定义域名要单独加）；② 在站点「设置 → 自定义域名」填完整域名并保存；③ 访问该域名验证。Worker 会用 `/api/site-resolve?host=` 反查站点 slug，访问级别仍由 `/api/site-auth` 判定。注意站点 slug 不要占用 `09` / `www` / `docs90` / `ssh` / `mail` / `admin` / `api` 这些保留子域。
 
 ---
 
@@ -656,5 +825,7 @@ A：附件输出要求 `Referer` 来自本站：复制地址直开（无 Referer
 站点程序与模板代码：MIT，见 [LICENSE](LICENSE)。Copyright (c) 2026 sad_the_bee。
 
 用户内容：版权归原作者；除帖子内另行声明外，默认按 **CC BY-NC-SA 4.0** 共享（页脚同款声明）。每帖可单独选择跟随站点默认 / CC0 1.0 / CC BY 4.0 / CC BY-SA 4.0 / CC BY-NC-SA 4.0 / CC BY-NC-ND 4.0 / 保留所有权利。
+
+站点页面的版权归站点创建者；站点内容会发布到 GitHub 私有仓库与 Cloudflare Pages，发布前请确认自己有权公开这些内容。
 
 版本公告：由站点官方号发布，统一以 **CC BY 4.0** 授权；每发一篇新公告会自动取消旧公告的加精，精华区只保留最新一篇。

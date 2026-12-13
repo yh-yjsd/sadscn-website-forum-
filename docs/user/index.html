@@ -4,19 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>用户文档 · 豆浆论坛文档</title>
-<meta name="description" content="豆浆论坛用户文档：面向普通用户的自助注册与访客开通、激活登录、界面导览、浏览搜索、发帖回帖、图片、通知、个人设置、发帖限额与举报说明。">
+<meta name="description" content="豆浆论坛用户文档：面向普通用户的自助注册与访客开通、激活自动登录、账号状态（正常 / 封禁 / 未激活 / 已注销）与注销、定时封禁、界面导览、浏览搜索、发帖回帖、图片与附件、主题点赞、我的站点、个人设置、发帖限额与举报说明。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="../index.html">豆浆论坛<span>用户文档</span></a>
+    <a class="brand" href="../index.html">豆浆论坛<span>文档</span></a>
     <nav class="nav">
       <a href="../index.html">文档首页</a>
-      <a href="./index.html">用户文档</a>
-      <a href="./guide.html">使用指南</a>
-      <a href="./faq.html">常见问题</a>
+      <a href="../user/index.html">用户文档</a>
       <a href="../dev/index.html">开发者文档</a>
       <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色">🌓</button>
     </nav>
@@ -27,15 +25,16 @@
   <section class="hero">
     <h1>用户文档</h1>
     <p class="lead">
-      写给刚注册或刚拿到账号的用户：怎么注册、怎么登录、怎么逛、怎么发帖、图片怎么裁、谁能看到你的帖子、额度用完了怎么办。
-      这里只讲操作与体验，部署和实现细节在 <a href="../dev/index.html">开发者文档</a>。
+      写给刚注册或刚拿到账号的用户：怎么注册、怎么登录、怎么逛、怎么发帖、图片怎么裁、谁能看到你的帖子、额度用完了怎么办，
+      以及贡献者怎么用「我的站点」发布自己的静态子站。这里只讲操作与体验，部署和实现细节在 <a href="../dev/index.html">开发者文档</a>。
     </p>
     <div class="badges">
-      <span class="badge">注册 / 激活 / 2FA</span>
+      <span class="badge">注册 / 激活 / 账号状态</span>
       <span class="badge">浏览与搜索</span>
       <span class="badge">发帖与 Markdown</span>
       <span class="badge accent">可见性与协议</span>
-      <span class="badge">图片与代码卡片</span>
+      <span class="badge">图片与附件</span>
+      <span class="badge gold">我的站点</span>
     </div>
     <div class="actions">
       <a class="btn btn-primary" href="./guide.html">看完整使用指南</a>
@@ -49,12 +48,12 @@
     <a class="card" href="./guide.html">
       <div class="kicker">User guide</div>
       <h3>使用指南</h3>
-      <p>自助注册与访客开通、第一次登录、改密与 2FA、界面导览、版块与帖子可见性、发帖与回帖、Markdown、图片裁剪与对齐、代码卡片、@提及、收藏草稿、个人设置、改名、发帖限额、举报与隐私建议。</p>
+      <p>自助注册与访客开通、激活自动登录、账号状态与注销、定时封禁、第一次登录、改密与 2FA、界面导览、版块与帖子可见性、发帖与回帖、Markdown、图片裁剪与对齐、任意类型附件、主题点赞与热度、代码卡片、@提及、收藏草稿、个人设置、改名、我的站点、发帖限额、举报与隐私建议。</p>
     </a>
     <a class="card" href="./faq.html">
       <div class="kicker">FAQ</div>
       <h3>常见问题</h3>
-      <p>怎么注册、注册后为什么什么都打不开（访客 403）、收不到激活邮件、忘记密码、动态码错误、看不到版块或帖子、上传失败、图片不居中、代码卡片空白、额度已用完等常见现象与处理办法。</p>
+      <p>怎么注册、注册后为什么什么都打不开（访客 403）、收不到激活邮件、忘记密码、账号被封禁 / 未激活 / 已注销、动态码错误、看不到版块或帖子、上传失败、图片不居中、代码卡片空白、额度已用完、站点怎么创建与发布等常见现象与处理办法。</p>
     </a>
   </div>
 
@@ -62,36 +61,54 @@
   <ol>
     <li><strong>注册账号</strong>：打开登录页的「注册说明」（<code>/register</code>，不登录也能进），在邮箱框里填自己的邮箱提交，系统会创建一个<strong>访客</strong>账号并发激活邮件（48 小时内有效）。也可以联系站主手动开号。</li>
     <li><strong>激活并登录</strong>：点激活邮件里的链接设置密码，账号即激活并<strong>自动登录为访客</strong>、进入个人设置页；之后需要<strong>等站主在后台把你改为「会员」</strong>，才能正常浏览和发帖。配了邮件服务就自己激活，没配就由站主线下给临时密码，登录后立刻改密。</li>
-    <li><strong>完成首次登录必做</strong>：绑定两步验证（2FA）→ 抄下 10 个一次性恢复码（自助注册时已设过密码，可跳过改密）。</li>
+    <li><strong>完成首次登录必做</strong>：如果系统要求绑定两步验证（2FA，管理岗与站点官方号强制），扫码绑定并抄下 10 个一次性恢复码；用临时密码登录的账号会先强制改密。</li>
     <li><strong>开始逛</strong>：首页看版块与最新主题；顶栏有搜索、收藏、草稿、指南；被 @ 或举报有结果时铃铛会出现未读角标。</li>
   </ol>
+
+  <h2>账号状态与注销</h2>
+  <p>账号在后台有四种状态，含义各不相同：</p>
+  <table>
+    <thead><tr><th>状态</th><th>含义与你能做什么</th></tr></thead>
+    <tbody>
+      <tr><td>正常</td><td>可以登录、浏览、发帖；具体能看到哪些内容还受角色与版块门槛限制。</td></tr>
+      <tr><td>封禁</td><td>临时或永久封禁，无法登录；临时封禁到期后自动恢复，永久封禁需要站主手动解封。</td></tr>
+      <tr><td>未激活</td><td>账号已创建但还没设置密码，登录会提示「账号尚未激活」；用激活邮件里的链接设置密码即可。</td></tr>
+      <tr><td>已注销</td><td>账号被注销：不能登录、不出现在后台账号列表里、也无法解封；历史内容保留并显示为「已注销用户」。</td></tr>
+    </tbody>
+  </table>
+  <p>你可以在「设置 → 注销账号」里注销自己（需要输入密码，站主与站点官方号不能注销）；管理员也可以在后台注销账号。注销不可撤销。</p>
 
   <h2>按主题查找</h2>
   <div class="grid">
     <a class="card" href="./guide.html#first">
       <div class="kicker">账号</div>
-      <h3>注册、激活与 2FA</h3>
-      <p>自助注册与访客开通、激活后自动登录、首次登录必做、日常登录、忘记密码、恢复码。</p>
+      <h3>注册、激活、账号状态与 2FA</h3>
+      <p>自助注册与访客开通、激活后自动登录、账号四态与注销、定时封禁、首次登录必做、日常登录、忘记密码、恢复码。</p>
     </a>
     <a class="card" href="./guide.html#ui">
       <div class="kicker">界面</div>
       <h3>界面导览与浏览搜索</h3>
-      <p>顶栏入口、主题排序、分页、搜索范围，以及版块最低角色与帖子可见性。</p>
+      <p>顶栏入口、主题排序（按时间 / 按热度）、分页、搜索范围，以及版块最低角色与帖子可见性。</p>
     </a>
     <a class="card" href="./guide.html#posts">
       <div class="kicker">发布</div>
       <h3>发帖、回帖与 Markdown</h3>
-      <p>发主题、楼层规则、编辑删除、帖子可见性、帖子协议与站点版权。</p>
+      <p>发主题、楼层规则、编辑删除、帖子可见性、帖子协议（含 CC0）与站点版权。</p>
     </a>
     <a class="card" href="./guide.html#upload">
       <div class="kicker">媒体</div>
-      <h3>图片与代码卡片</h3>
-      <p>上传与裁剪、旋转 90°、图片对齐、头像处理、防盗链、代码卡片用法。</p>
+      <h3>图片与附件</h3>
+      <p>上传与裁剪、旋转 90°、图片对齐、头像处理、任意类型附件与引用鉴权、防盗链、病毒扫描、代码卡片用法。</p>
+    </a>
+    <a class="card" href="./guide.html#sites">
+      <div class="kicker">站点</div>
+      <h3>我的站点（贡献者及以上）</h3>
+      <p>谁能建、每人 2 个、Markdown / HTML 页面、上传 .md / .html、资源、预览、统计、访问级别、自定义域名与审核流程。</p>
     </a>
     <a class="card" href="./guide.html#profile">
       <div class="kicker">设置</div>
       <h3>个人形象与改名</h3>
-      <p>头像、头衔、背景、主题皮肤、两步验证管理、改名规则与额度。</p>
+      <p>头像、头衔、背景、主题皮肤、两步验证管理、注销账号、改名规则与额度。</p>
     </a>
     <a class="card" href="./guide.html#limits">
       <div class="kicker">规则</div>
@@ -107,16 +124,17 @@
 
   <div class="note">
     <strong>找技术内容？</strong>
-    部署、架构、加密、数据模型、路由与安全模型在 <a href="../dev/index.html">开发者文档</a>。
+    部署、架构、加密、数据模型、路由、站点系统与安全模型在 <a href="../dev/index.html">开发者文档</a>。
   </div>
 </main>
 
 <footer class="footer">
-  <span>豆浆论坛用户文档 · MIT License</span>
+  <span>豆浆论坛文档 · MIT License</span>
   <span>
     <a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a> ·
     <a href="../使用指南.md">Markdown 版用户手册</a> ·
-    <a href="../index.html">文档首页</a>
+    <a href="../user/index.html">用户文档</a> ·
+    <a href="../dev/index.html">开发者文档</a>
   </span>
 </footer>
 <script src="../assets/site.js"></script>

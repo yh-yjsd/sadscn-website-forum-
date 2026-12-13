@@ -4,22 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>开发者文档 · 豆浆论坛文档</title>
-<meta name="description" content="豆浆论坛开发者文档：快速开始、三把密钥、全部配置项、初始化与首次登录、本地调试、测试与验收，以及架构 / 参考 / 部署 / 安全分册入口。">
+<meta name="description" content="豆浆论坛开发者文档：快速开始、当前依赖版本、三把密钥、全部配置项、初始化与首次登录、本地调试、测试与验收（366 项），以及架构 / 参考 / 部署 / 安全分册入口与站点系统说明。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="../index.html">豆浆论坛<span>开发者文档</span></a>
+    <a class="brand" href="../index.html">豆浆论坛<span>文档</span></a>
     <nav class="nav">
       <a href="../index.html">文档首页</a>
-      <a href="./index.html">开发者文档</a>
-      <a href="./architecture.html">架构</a>
-      <a href="./reference.html">参考</a>
-      <a href="./deployment.html">部署</a>
-      <a href="./security.html">安全</a>
       <a href="../user/index.html">用户文档</a>
+      <a href="../dev/index.html">开发者文档</a>
       <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色">🌓</button>
     </nav>
   </div>
@@ -29,7 +25,7 @@
 <article>
   <h1>开发者文档</h1>
   <p class="subtitle">面向部署者与二次开发者：把站点跑起来、理解实现、验收与上线。所有结论以仓库当前代码为准。</p>
-  <p>豆浆论坛是一个 Flask + SQLite 的服务端渲染论坛，没有前端构建步骤。字段级 AES-256-GCM 加密、HMAC 盲索引、登录墙、自助注册后的访客 403、版块门槛 + 主题可见性两层内容访问控制，以及管理岗强制 2FA，是这套实现的重点。用户侧操作说明见 <a href="../user/index.html">用户文档</a>。</p>
+  <p>豆浆论坛是一个 Flask + SQLite 的服务端渲染论坛，没有前端构建步骤。字段级 AES-256-GCM 加密、HMAC 盲索引、登录墙、自助注册后的访客 403、版块门槛 + 主题可见性两层内容访问控制、管理岗强制 2FA、账号四态与软注销，是这套实现的重点。站点系统（贡献者子站）通过 GitHub + Cloudflare Pages 发布、由 Worker 做服务端访问鉴权。用户侧操作说明见 <a href="../user/index.html">用户文档</a>。</p>
 
   <nav class="toc">
     <strong>本页目录</strong>
@@ -48,27 +44,27 @@
     <a class="card" href="./architecture.html">
       <div class="kicker">Architecture</div>
       <h3>架构与实现要点</h3>
-      <p>请求流水线与登录墙、自助注册与访客 403、字段加密与盲索引、启动密钥自检与在线轮换、权限模型、可见性判定、附件引用主题鉴权、名称体系、发帖限额、渲染与沙箱、解密搜索、SQLite 迁移。</p>
+      <p>请求流水线与登录墙、自助注册与访客 403、账号状态与注销、字段加密与盲索引、启动密钥自检与在线轮换、权限模型、可见性判定、附件引用主题鉴权、站点系统、名称体系、发帖限额、渲染与沙箱、解密搜索、SQLite 迁移。</p>
     </a>
     <a class="card" href="./reference.html">
       <div class="kicker">Reference</div>
       <h3>参考手册</h3>
-      <p>20 张表的数据模型（含 <code>attachment_topics</code>、<code>guest</code> 角色）、加密列与盲索引、正文语法、页面 / JSON / 后台路由总表、代码内常量、模板与脚本、错误页与状态码。</p>
+      <p>24 张表的数据模型（含 <code>sites</code> / <code>site_pages</code> / <code>site_assets</code> / <code>site_hits</code>、<code>attachment_topics</code>、<code>guest</code> 角色）、加密列与盲索引、正文语法、页面 / JSON / 后台路由总表、代码内常量、模板与脚本、错误页与状态码。</p>
     </a>
     <a class="card" href="./deployment.html">
       <div class="kicker">Deployment</div>
       <h3>部署与运维</h3>
-      <p>生产拓扑、systemd、Nginx/TLS、初始化、备份恢复、密钥轮换、2FA 应急、升级回滚、健康检查与排错。</p>
+      <p>生产拓扑、systemd、Nginx/TLS、初始化、Cloudflare Pages 站点项目与 Worker 路由、通配 DNS、备份恢复与 rclone 离站备份、ClamAV、密钥轮换、2FA 应急、升级回滚与排错。</p>
     </a>
     <a class="card" href="./security.html">
       <div class="kicker">Security</div>
       <h3>安全模型</h3>
-      <p>威胁模型、三把密钥、加密边界、会话与 CSRF、限速、2FA、自助注册与访客 403、上传与附件引用主题鉴权、XSS/CSP、鉴权落点、日志、已知取舍、加固清单与事故响应。</p>
+      <p>威胁模型、三把密钥、加密边界、会话与 Cookie、CSRF、限速、2FA、自助注册与访客 403、上传扫描与附件引用主题鉴权、站点 Worker 鉴权与域名证书、XSS/CSP、鉴权落点、日志、已知取舍、加固清单与事故响应。</p>
     </a>
   </div>
 
   <h2 id="overview">项目概览与技术栈</h2>
-  <p>应用入口是 <code>run.py</code>（Waitress，默认监听 <code>127.0.0.1:8000</code>），生产由 Nginx 终止 TLS 并反代。SQLite 单文件 + WAL，<code>uploads/</code> 里的附件以密文落盘；登录墙默认拒绝，<code>/about</code> 未登录时 302 到公开文档站。</p>
+  <p>应用入口是 <code>run.py</code>（Waitress，默认监听 <code>127.0.0.1:8000</code>），生产由 Nginx 终止 TLS 并反代。SQLite 单文件 + WAL，<code>uploads/</code> 里的附件以密文落盘；登录墙默认拒绝，<code>/about</code> 未登录时 302 到公开文档站。贡献者站点由论坛发布到 GitHub 私有仓库，Cloudflare Pages 构建、Worker 按 <code>&lt;slug&gt;.sadscn.com</code> 反代并做服务端鉴权。</p>
   <table>
     <thead><tr><th>层次</th><th>选型</th><th>用途</th></tr></thead>
     <tbody>
@@ -79,6 +75,8 @@
       <tr><td>内容</td><td>Markdown + bleach</td><td>渲染、白名单清洗、@提及后处理</td></tr>
       <tr><td>图片</td><td>Pillow</td><td>真实格式校验、头像归一化（256×256）</td></tr>
       <tr><td>2FA</td><td>pyotp + qrcode</td><td>TOTP 动态码与二维码</td></tr>
+      <tr><td>站点</td><td>GitHub Contents API + Cloudflare Pages / Worker</td><td>发布静态子站、子域反代与服务端鉴权</td></tr>
+      <tr><td>安全扫描</td><td>ClamAV（可选）</td><td>上传内容病毒扫描（clamd zINSTREAM）</td></tr>
       <tr><td>服务</td><td>Waitress</td><td>单进程 4 线程 WSGI</td></tr>
     </tbody>
   </table>
@@ -91,13 +89,18 @@
   names.py        用户名 / 昵称规则、5 个月滚动改名额度
   limits.py       发帖限额：用户 × 版面 / 版面 × 角色
   helpers.py      Markdown+bleach、@提及、限速、分页、权限判定
-  auth.py         登录 / 2FA / 激活找回 / 改密 / 个人设置 / 改名 / 注册说明页
+  scan.py         ClamAV 上传扫描（CLAMD_ADDRESS，未配置则跳过）
+  auth.py         登录 / 2FA / 激活找回 / 改密 / 个人设置 / 改名 / 注册说明页 / 注销
   forum.py        版块、主题、楼层、编辑、软删除、收藏、草稿、搜索、沙箱、举报、/about
-  admin.py        举报处理、版块、置顶加精、头像治理、卡片下架、发帖限额、账号管理
-  api.py          点赞、上传、草稿、代码卡片、通知未读 / 已读
+  admin.py        举报处理、版块、置顶加精、头像治理、卡片下架、发帖限额、账号管理、站点审核
+  api.py          点赞、上传、草稿、代码卡片、通知、站点公开接口（resolve/auth/hit/whoami）
   attachment.py   鉴权解密输出（inline / download）
-  templates/      Jinja2 模板
-  static/         style.css / main.js / default-avatar.svg
+  sitehub.py      贡献者站点：创建、页面、资源、预览、设置、审核与发布
+  publisher.py    把站点渲染并推送到 GitHub 私有仓库（Cloudflare Pages 构建）
+  templates/      Jinja2 模板（含 sites.html / site_manage.html / admin_sites.html）
+  static/         style.css / main.js / 默认头像 / 吉祥物与图标
+deploy/worker-site.js   Cloudflare Worker：子域 → Pages，服务端鉴权
+scripts/backup_offsite.sh  rclone 离站加密备份
 docs/             公开文档站源目录（user/ 用户文档、dev/ 开发者文档、assets/ 静态资源）
 init_db.py  init_official.py  announce.py  run.py  bootstrap.py
 rotate_keys.py  reset_2fa.py  verify.py  verify_ops.py  check_docs.py</code></pre>
@@ -108,11 +111,13 @@ rotate_keys.py  reset_2fa.py  verify.py  verify_ops.py  check_docs.py</code></pr
   <table>
     <thead><tr><th>项目</th><th>要求</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>Python</td><td>3.11+</td><td>开发与 <code>verify.py</code> 在 3.13 上跑通</td></tr>
+      <tr><td>Python</td><td>3.11+</td><td>开发与 <code>verify.py</code> 在 3.13 上跑通；Pillow 11.x 已有 3.13 轮子</td></tr>
       <tr><td>数据库</td><td>无</td><td>SQLite 随 Python 自带，不需要数据库服务</td></tr>
       <tr><td>前端</td><td>无</td><td>没有 Node、没有构建步骤</td></tr>
       <tr><td>内存 / CPU</td><td>1 核 1G 起</td><td>Waitress 单进程 4 线程即可</td></tr>
       <tr><td>可选</td><td>SMTP 账号</td><td>不配也能用：开号与重置密码降级为线下发临时密码</td></tr>
+      <tr><td>可选</td><td>ClamAV（clamd）</td><td>配置 <code>CLAMD_ADDRESS</code> 后对上传内容做病毒扫描，不配则跳过</td></tr>
+      <tr><td>可选（站点功能）</td><td>GitHub 私有仓库 + Cloudflare Pages/Worker</td><td>发布贡献者子站所需，见 <a href="./deployment.html#sites">部署与运维的站点一节</a></td></tr>
     </tbody>
   </table>
 
@@ -122,7 +127,7 @@ rotate_keys.py  reset_2fa.py  verify.py  verify_ops.py  check_docs.py</code></pr
 venv/bin/pip install -r requirements.txt
 # Windows
 venv\Scripts\pip install -r requirements.txt</code></pre>
-  <p><code>requirements.txt</code> 锁定：Flask 3.0.3、Flask-SQLAlchemy 3.1.1、Flask-Login 0.6.3、Flask-WTF 1.2.1、Markdown 3.6、bleach 6.1.0、cryptography 43.0.1、Pillow 10.4.0、pyotp 2.9.0、qrcode 7.4.2、waitress 3.0.0。</p>
+  <p><code>requirements.txt</code> 当前锁定：Flask 3.1.2、Flask-SQLAlchemy 3.1.1、Flask-Login 0.6.3、Flask-WTF 1.2.2、Markdown 3.8.2、bleach 6.2.0、cryptography 44.0.2、Pillow 11.3.0、pyotp 2.9.0、qrcode 8.2、waitress 3.0.2。<strong>服务器更新代码后必须重新执行 <code>pip install -r requirements.txt</code></strong>，否则会因旧版本依赖与升级后的安全修复不一致而出问题；升级步骤见<a href="./deployment.html#upgrade">部署与运维的升级一节</a>。</p>
   <div class="note"><strong>离线环境</strong>仓库可选附带 <code>.deps/</code>（<code>pip install --target .deps</code> 的产物），<code>bootstrap.py</code> 会把它加入 <code>sys.path</code>；目录不存在时什么也不做，删掉不影响功能。该目录已被 <code>.gitignore</code> 忽略。</div>
 
   <h3 id="keys">三把密钥</h3>
@@ -151,6 +156,7 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
       <tr><td><code>SITE_URL</code></td><td><code>https://90.example.com</code></td><td>生成激活 / 重置链接；<code>https://</code> 开头时自动开启 Secure Cookie</td></tr>
       <tr><td><code>DOCS_URL</code></td><td><code>https://docs90.sadscn.com</code></td><td>未登录访问 <code>/about</code> 时 302 跳转的公开文档站</td></tr>
       <tr><td><code>SESSION_COOKIE_SECURE</code></td><td>按 <code>SITE_URL</code> 推断</td><td>本地 http 调试设为 <code>0</code></td></tr>
+      <tr><td><code>SESSION_COOKIE_DOMAIN</code></td><td>空（host-only）</td><td>站点需要登录态跨子域共享时设 <code>.sadscn.com</code>，Worker 才能把登录 Cookie 转发给 <code>/api/site-auth</code>；本地 / 测试留空</td></tr>
       <tr><td><code>TRUST_PROXY</code></td><td><code>0</code></td><td>反代后设为 <code>1</code>，从 <code>X-Forwarded-For</code> 取客户端 IP（影响登录限速键）</td></tr>
       <tr><td><code>FORUM_DATA_DIR</code></td><td>项目根目录</td><td>数据根目录</td></tr>
       <tr><td><code>FORUM_DB</code></td><td><code>&lt;DATA_DIR&gt;/forum.db</code></td><td>数据库文件路径</td></tr>
@@ -161,9 +167,13 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
       <tr><td><code>MAIL_FROM</code></td><td>空</td><td>发件人地址，可带显示名</td></tr>
       <tr><td><code>MAIL_FROM_NOREPLY</code></td><td>空</td><td>密码类邮件（重置密码）的发件人；留空回退到 <code>MAIL_FROM</code></td></tr>
       <tr><td><code>CODECARD_MIN_ROLE</code></td><td><code>member</code></td><td>允许使用代码卡片的最低角色</td></tr>
+      <tr><td><code>CLAMD_ADDRESS</code></td><td>空</td><td>ClamAV 的 <code>host:port</code>（省略端口用 3310）；留空跳过病毒扫描。扫描器不可用时放行并记日志</td></tr>
+      <tr><td><code>SITES_GITHUB_TOKEN</code></td><td>空</td><td>发布站点用的 GitHub fine-grained token（需要目标仓库 <code>contents:write</code>）；留空则发布失败并提示</td></tr>
+      <tr><td><code>SITES_REPO</code></td><td><code>yh-yjsd/yh-yjsd-sadscn-sites</code></td><td>站点发布目标私有仓库（<code>owner/repo</code>）</td></tr>
+      <tr><td><code>SITES_BRANCH</code></td><td><code>main</code></td><td>发布目标分支</td></tr>
     </tbody>
   </table>
-  <p>代码内常量（<code>app/config.py</code>，需调整时改代码）：</p>
+  <p>代码内常量（<code>app/config.py</code> 等，需调整时改代码）：</p>
   <table>
     <thead><tr><th>常量</th><th>值</th><th>含义</th></tr></thead>
     <tbody>
@@ -175,6 +185,7 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
       <tr><td><code>CODECARD_MAX_BYTES</code></td><td>50KB</td><td>代码卡片 HTML+CSS+JS 合计上限</td></tr>
       <tr><td><code>MAX_CONTENT_LENGTH</code></td><td>22MB</td><td>单次请求体上限（Nginx 侧配 21m 留余量）</td></tr>
       <tr><td><code>PERMANENT_SESSION_LIFETIME</code></td><td>7 天</td><td>会话与 remember cookie 有效期</td></tr>
+      <tr><td><code>MAX_SITES_PER_USER</code></td><td>2</td><td>每个账号最多创建的站点数（站主不限）</td></tr>
     </tbody>
   </table>
 
@@ -182,7 +193,7 @@ venv\Scripts\pip install -r requirements.txt</code></pre>
   <pre><code>cp .env.example .env        # 填好三把密钥与 OWNER_INIT_PASSWORD
 python init_db.py           # 建表 + 唯一站主 + 初始版块（可重复执行，不会覆盖已有数据）
 python run.py               # Waitress，默认监听 127.0.0.1:8000</code></pre>
-  <p>首次启动会做三件事：<code>create_all()</code> 建表、轻量迁移补齐老库缺失的列与索引、校验 <code>meta.enc_check</code> 里的密钥指纹。</p>
+  <p>首次启动会做三件事：<code>create_all()</code> 建表、轻量迁移补齐老库缺失的列与索引、校验 <code>meta.enc_check</code> 里的密钥指纹。站点表由 <code>create_all()</code> 自动建；老库缺少的 <code>sites.access</code> / <code>sites.custom_domain</code> / <code>site_pages.mode</code> 与账号状态列会在启动时用 <code>ALTER TABLE ADD COLUMN</code> 补齐。</p>
   <div class="warn"><strong>启动即退出？</strong>报「<code>DATA_ENC_KEY</code> 与数据库不匹配」说明当前密钥和这个数据库不是一对。要么换回原密钥，要么先备份再用 <code>rotate_keys.py</code> 正式轮换。绝不建议删库重来。</div>
 
   <h3 id="first-login">首次登录流程</h3>
@@ -200,43 +211,51 @@ flask --app "app:create_app" run --debug
 
 # 或保持 Waitress 行为
 python run.py</code></pre>
-  <p>调试期把 <code>SESSION_COOKIE_SECURE=0</code>、<code>SITE_URL=http://127.0.0.1:8000</code>。开发库默认就是项目根目录的 <code>forum.db</code>，删掉即可重置（会重新走 <code>init_db.py</code>）。</p>
+  <p>调试期把 <code>SESSION_COOKIE_SECURE=0</code>、<code>SITE_URL=http://127.0.0.1:8000</code>、<code>SESSION_COOKIE_DOMAIN</code> 留空；<code>CLAMD_ADDRESS</code> 与 <code>SITES_*</code> 也留空即可（上传跳过扫描，站点发布按钮会提示未配置 Token）。开发库默认就是项目根目录的 <code>forum.db</code>，删掉即可重置（会重新走 <code>init_db.py</code>）。</p>
 
   <h2 id="verify">测试与验收</h2>
   <pre><code>python verify.py        # 端到端验收，用独立目录 verify-out/，不碰开发库
 python verify_ops.py    # 运维验收（需先跑 verify.py，会用到它生成的 verify-out/）
 python check_docs.py    # 文档站自检：递归检查 docs/ 下所有 HTML 的标签、内部链接与资源引用</code></pre>
-  <p><code>verify.py</code> 覆盖登录墙与 CSRF、首登改密、TOTP 全流程、角色权限矩阵、自助注册与访客 403、激活后自动登录、版块门槛与主题可见性、发帖与楼层、编辑删除、举报与通知、上传与附件防盗链及引用主题鉴权、代码卡片沙箱、搜索、改名额度、发帖限额、指南页、登录限速、密文落库抽样等（当前 332 项）。验收以脚本输出全绿为准；文档改动后务必重跑 <code>check_docs.py</code>。</p>
-  <div class="note"><strong>验收清单</strong>密钥自检通过、登录墙与 CSRF 生效、管理岗强制 2FA、访客越权返回 403、可见性越权返回 404、附件防盗链返回 404、被引用附件看不到引用主题返回 404、代码卡片沙箱隔离、发帖限额与改名额度按窗口生效、<code>verify.py</code>（332 项）/ <code>verify_ops.py</code> / <code>check_docs.py</code> 全部通过。</div>
+  <p><code>verify.py</code> 覆盖登录墙与 CSRF、首登改密、TOTP 全流程、角色权限矩阵、自助注册与访客 403、激活后自动登录、账号四态与注销 / 定时封禁、版块门槛与主题可见性、发帖与楼层、编辑删除、举报与通知、上传与附件防盗链及引用主题鉴权、任意类型附件、代码卡片沙箱、搜索、改名额度、发帖限额、指南页、登录限速、密文落库抽样，以及站点系统（建站权限与配额、页面 Markdown/HTML、资源、审核流程、发布失败保留待审核、访问级别、site-resolve/site-auth/site-hit、whoami CORS）等（当前 <strong>366 项</strong>）。验收以脚本输出全绿为准；文档改动后务必重跑 <code>check_docs.py</code>。</p>
+  <div class="note"><strong>验收清单</strong>密钥自检通过、登录墙与 CSRF 生效、管理岗强制 2FA、访客越权返回 403、可见性越权返回 404、附件防盗链返回 404、被引用附件看不到引用主题返回 404、代码卡片沙箱隔离、发帖限额与改名额度按窗口生效、站点建站权限 / 审核 / 访问鉴权 / 统计正常、<code>verify.py</code>（366 项）/ <code>verify_ops.py</code> / <code>check_docs.py</code> 全部通过。</div>
 
   <h2 id="extend">开发约定</h2>
   <ul>
-    <li><strong>加页面</strong>：在对应蓝图（<code>forum.py</code> / <code>auth.py</code> / <code>admin.py</code>）里加 <code>@bp.route</code>，按需加 <code>@login_required</code>、<code>@admin_required</code>、<code>@owner_required</code>；模板继承 <code>base.html</code>，表单带 <code>csrf_token</code> 隐藏域。</li>
+    <li><strong>加页面</strong>：在对应蓝图（<code>forum.py</code> / <code>auth.py</code> / <code>admin.py</code> / <code>sitehub.py</code>）里加 <code>@bp.route</code>，按需加 <code>@login_required</code>、<code>@admin_required</code>、<code>@owner_required</code>；模板继承 <code>base.html</code>，表单带 <code>csrf_token</code> 隐藏域。</li>
     <li><strong>改表结构</strong>：新表改 <code>models.py</code> 靠 <code>create_all()</code>；给已有表加列必须写进 <code>_ensure_schema()</code> 的 <code>ALTER TABLE ADD COLUMN</code>，只加列 / 加索引，不重建表、不动数据。</li>
+    <li><strong>站点功能</strong>：访问级别与域名等站点设置只在 <code>sitehub.py</code> 落库，真正的访问控制由 Worker 调 <code>/api/site-auth</code> 完成；发布逻辑集中在 <code>publisher.py</code>，新增页面类型时同步改 <code>_render_page()</code> 与 <code>publish_site()</code>。</li>
     <li><strong>加验收检查</strong>：在 <code>verify.py</code> 里追加 <code>check("名字", 条件, 实际值)</code>，脚本最后统一汇总；<code>Client</code> 会自动记忆并携带 CSRF token。</li>
     <li><strong>权限落点</strong>：所有判断在服务端视图里再执行一次，前端隐藏只当体验；访客越权统一 <code>abort(403)</code>（<code>GUEST_ALLOWED</code> 白名单），后台越权统一 <code>abort(404)</code>，不暴露路由是否存在。</li>
   </ul>
 
   <h2 id="devfaq">开发常见问题</h2>
+  <h3>升级代码后启动报错 / 依赖版本不对？</h3>
+  <p>先执行 <code>pip install -r requirements.txt</code>。本轮依赖已升级（Flask 3.1.2、Flask-WTF 1.2.2、Markdown 3.8.2、bleach 6.2.0、cryptography 44.0.2、Pillow 11.3.0、qrcode 8.2、waitress 3.0.2），服务器上沿用旧虚拟环境会出现版本不一致；升级步骤见<a href="./deployment.html#upgrade">部署与运维</a>。</p>
   <h3>Python 3.13 装不上 Pillow？</h3>
-  <p><code>requirements.txt</code> 锁定 <code>Pillow==10.4.0</code>，它没有 3.13 的轮子。可以改用 3.11 / 3.12 虚拟环境，或临时放宽 Pillow 版本后再装其余依赖，装完验证上传与头像裁剪。</p>
+  <p>当前锁定 <code>Pillow==11.3.0</code>，已提供 3.13 轮子，正常安装即可。只有在离线或特殊架构上才需要放宽 Pillow 版本；装完记得验证上传与头像裁剪。</p>
   <h3>想开放自助注册？</h3>
   <p>现在已经开放：<code>/register</code> 对未知邮箱直接建 <code>role="guest"</code> 访客账号并发送 48 小时激活邮件，激活后自动登录为访客，站主在后台把角色改为「会员」才完成开通。若想让新注册直接获得会员权限，把 <code>app/auth.py::register()</code> 里的 <code>role="guest"</code> 改成 <code>role="member"</code>；如果要关闭自助注册，恢复“邮箱不存在只提示联系站主”的分支即可。两种方向都建议保留邮箱验证与限速（当前限速只约束“邮箱已存在、走发信分支”的提交，新邮箱建号分支可在 Nginx 对 <code>/register</code> 加 <code>limit_req</code>）。</p>
+  <h3>站点点「发布」提示失败？</h3>
+  <p>最常见原因是服务器没有配置 <code>SITES_GITHUB_TOKEN</code>（或 Token 没有目标仓库的 <code>contents:write</code> 权限），日志会记 <code>site_publish_failed</code>，站点保持「待审核」或原状态。另一个原因是 Cloudflare Pages 项目没有连到发布仓库。完整配置步骤见<a href="./deployment.html#sites">部署与运维的站点一节</a>；本地调试时这个按钮报错是预期行为。</p>
+  <h3>上传时提示病毒扫描错误？</h3>
+  <p><code>CLAMD_ADDRESS</code> 配置了但 clamd 不可达时，应用会记一次 <code>virus_scan_unavailable</code> 并放行上传（fail-open），不会阻断正常业务；想确认扫描是否生效，可在日志里看 <code>upload_infected</code> / <code>virus_scan_error</code>，或先用 <code>sigtool</code> 构造测试样本。不配置 <code>CLAMD_ADDRESS</code> 则完全跳过扫描。</p>
   <h3>如何新增一项验收检查？</h3>
   <p>在 <code>verify.py</code> 里追加 <code>check("名字", 条件, 实际值)</code>，脚本最后统一汇总。它使用独立数据目录 <code>verify-out/</code>，不会碰开发库；改名额度、发帖限额这类依赖真实时间的用例，可以直接改数据库里的时间戳来模拟窗口滚动。</p>
   <h3>迁移机器 / 换域名怎么办？</h3>
-  <p>改 <code>SITE_URL</code>（<code>https://</code> 开头会自动开启 Secure Cookie）、反向代理后设 <code>TRUST_PROXY=1</code>，并同步更新 Nginx <code>server_name</code>、证书与 SMTP 链接域名。迁移时复制 <code>.env</code>（三把密钥保持一致）、<code>forum.db</code> 与 <code>uploads/</code>；密钥与库内指纹不符会拒绝启动，确实要换密钥请先跑 <code>rotate_keys.py</code>。详见 <a href="./deployment.html">部署与运维</a>。</p>
+  <p>改 <code>SITE_URL</code>（<code>https://</code> 开头会自动开启 Secure Cookie）、反向代理后设 <code>TRUST_PROXY=1</code>，并同步更新 Nginx <code>server_name</code>、证书与 SMTP 链接域名；站点功能还要同步 <code>SESSION_COOKIE_DOMAIN</code>、Cloudflare Worker 的 <code>FORUM_ORIGIN</code> 与通配 DNS。迁移时复制 <code>.env</code>（三把密钥保持一致）、<code>forum.db</code> 与 <code>uploads/</code>；密钥与库内指纹不符会拒绝启动，确实要换密钥请先跑 <code>rotate_keys.py</code>。详见 <a href="./deployment.html">部署与运维</a>。</p>
 
   <p>延伸阅读：<a href="./architecture.html">架构与实现要点</a> · <a href="./reference.html">参考手册</a> · <a href="./deployment.html">部署与运维</a> · <a href="./security.html">安全模型</a> · <a href="../user/index.html">用户文档</a></p>
 </article>
 </main>
 
 <footer class="footer">
-  <span>豆浆论坛开发者文档 · MIT License</span>
+  <span>豆浆论坛文档 · MIT License</span>
   <span>
     <a href="https://github.com/yh-yjsd/sadscn-website-forum-">GitHub 仓库</a> ·
     <a href="../使用指南.md">Markdown 版用户手册</a> ·
-    <a href="../index.html">文档首页</a>
+    <a href="../user/index.html">用户文档</a> ·
+    <a href="../dev/index.html">开发者文档</a>
   </span>
 </footer>
 <script src="../assets/site.js"></script>

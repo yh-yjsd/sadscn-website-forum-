@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>文档首页 · 豆浆论坛文档</title>
-<meta name="description" content="豆浆论坛文档首页：用户文档（自助注册与访客开通、登录、发帖、图片、可见性、设置与常见问题）与开发者文档（架构、加密与盲索引、权限、数据模型、路由、部署与安全）。">
+<meta name="description" content="豆浆论坛文档首页：用户文档（自助注册与访客开通、账号状态与注销、登录、发帖、图片、可见性、我的站点、设置与常见问题）与开发者文档（架构、加密与盲索引、权限、数据模型、路由、站点系统、部署与安全）。">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./assets/site.css">
 </head>
@@ -43,8 +43,9 @@
       <div class="kicker">For members · 用户文档</div>
       <h3>我是论坛用户 →</h3>
       <p>
-        自助注册与访客开通、激活与找回密码、绑定两步验证；界面导览、浏览与搜索；发帖回帖、Markdown、图片裁剪与对齐、代码卡片；
-        帖子可见性与协议、@提及、收藏草稿、个人设置与改名、发帖限额、举报，以及常见问题。
+        自助注册与访客开通、激活自动登录、账号状态（正常 / 封禁 / 未激活 / 已注销）与注销、定时封禁、绑定两步验证；
+        界面导览、浏览与搜索；发帖回帖、Markdown、图片裁剪与对齐、代码卡片、任意类型附件；
+        帖子可见性与 CC0 等协议、主题点赞与热度排序、@提及、收藏草稿、我的站点、个人设置与改名、发帖限额、举报，以及常见问题。
       </p>
       <p><strong>只讲操作与体验，不涉及实现细节。</strong></p>
     </a>
@@ -53,7 +54,8 @@
       <h3>我要部署 / 二次开发 →</h3>
       <p>
         快速开始与配置项；架构与请求流水线、字段加密与盲索引、密钥自检与轮换；
-        权限模型与可见性判定；数据模型、路由与 JSON 接口；部署运维与安全模型；测试与验收。
+        权限模型与可见性判定；数据模型、路由与 JSON 接口；站点系统（Cloudflare Pages + Worker）；
+        部署运维、ClamAV 与离站备份、安全模型；测试与验收。
       </p>
       <p><strong>以仓库当前代码为准，含实现细节。</strong></p>
     </a>
@@ -64,12 +66,12 @@
     <a class="card" href="./user/guide.html">
       <div class="kicker">User guide</div>
       <h3>使用指南</h3>
-      <p>从注册、激活、第一次登录到发帖、图片、通知、设置、限额与举报的完整流程。</p>
+      <p>从注册、激活、第一次登录到发帖、图片、附件、通知、我的站点、设置、限额与举报的完整流程。</p>
     </a>
     <a class="card" href="./user/faq.html">
       <div class="kicker">User FAQ</div>
       <h3>常见问题</h3>
-      <p>自助注册、注册后为什么什么都打不开（访客 403）、激活邮件、动态码、看不到版块或帖子、上传与对齐、卡片空白等。</p>
+      <p>自助注册、注册后为什么什么都打不开（访客 403）、激活邮件、账号状态与注销、动态码、看不到版块或帖子、上传与对齐、站点发布、卡片空白等。</p>
     </a>
   </div>
 
@@ -78,27 +80,32 @@
     <a class="card" href="./dev/index.html">
       <div class="kicker">Start</div>
       <h3>快速开始与验收</h3>
-      <p>环境要求、三把密钥、全部配置项、初始化、首次登录、本地调试、verify 与文档自检。</p>
+      <p>环境要求、当前依赖版本、三把密钥、全部配置项、初始化、首次登录、本地调试、verify（366 项）与文档自检。</p>
     </a>
     <a class="card" href="./dev/architecture.html">
       <div class="kicker">Architecture</div>
       <h3>架构与实现</h3>
-      <p>请求流水线、登录墙、自助注册与访客 403、字段加密与盲索引、密钥自检与轮换、权限与可见性、附件引用主题鉴权、渲染与沙箱、搜索与迁移。</p>
+      <p>请求流水线、登录墙、自助注册与访客 403、账号状态与注销、字段加密与盲索引、密钥自检与轮换、权限与可见性、附件引用主题鉴权、站点系统、渲染与沙箱、搜索与迁移。</p>
     </a>
     <a class="card" href="./dev/reference.html">
       <div class="kicker">Reference</div>
       <h3>参考手册</h3>
-      <p>20 张表的数据模型（含 <code>attachment_topics</code> 与 guest 角色）、加密列与盲索引、页面 / JSON / 后台路由、代码内常量、模板与脚本。</p>
+      <p>24 张表的数据模型（含 <code>sites</code> / <code>site_pages</code> / <code>site_assets</code> / <code>site_hits</code>）、加密列与盲索引、页面 / JSON / 后台路由、代码内常量、模板与脚本。</p>
     </a>
     <a class="card" href="./dev/deployment.html">
       <div class="kicker">Deployment</div>
       <h3>部署与运维</h3>
-      <p>systemd 与 Nginx、HTTPS、备份恢复、密钥轮换、2FA 应急、升级回滚与排错。</p>
+      <p>systemd 与 Nginx、HTTPS、Cloudflare Pages 站点项目与 Worker 路由、通配 DNS、备份与 rclone 离站备份、ClamAV、密钥轮换、2FA 应急、升级回滚与排错。</p>
     </a>
     <a class="card" href="./dev/security.html">
       <div class="kicker">Security</div>
       <h3>安全模型</h3>
-      <p>威胁模型、加密边界、会话与 CSRF、限速、自助注册与访客 403、上传与附件引用主题鉴权、XSS/CSP、加固清单与事故响应。</p>
+      <p>威胁模型、加密边界、会话与 Cookie、CSRF、限速、自助注册与访客 403、上传扫描与附件引用主题鉴权、站点 Worker 鉴权与域名证书、XSS/CSP、加固清单与事故响应。</p>
+    </a>
+    <a class="card" href="./dev/architecture.html#sites">
+      <div class="kicker">Sites</div>
+      <h3>站点系统</h3>
+      <p>贡献者子站：每人 2 个（站主不限）、Markdown / HTML 页面、资源上传、预览、访问统计、访问级别、自定义域名；发布到私有仓库并由 Cloudflare Pages 构建，Worker 做服务端鉴权。</p>
     </a>
   </div>
 
@@ -106,6 +113,7 @@
   <ul>
     <li><strong>公开文档站</strong>（本站，<code>docs90.sadscn.com</code>）：同时发布用户文档与开发者文档，就是你现在看到的这些页面；</li>
     <li><strong>论坛站内「指南」</strong>（<code>/about</code>）：只渲染用户文档 <code>docs/使用指南.md</code>，面向已登录用户；未登录访问会 302 跳到本站；</li>
+    <li><strong>贡献者站点</strong>（<code>&lt;slug&gt;.sadscn.com</code>）：由论坛「站点」功能发布的静态子站，和本站不是一回事，说明见开发者文档的站点系统一节；</li>
     <li>用户文档的网页版与站内 Markdown 同源，内容以 <code>docs/使用指南.md</code> 为准；开发者文档以仓库代码为准。</li>
   </ul>
 

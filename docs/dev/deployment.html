@@ -245,6 +245,39 @@ location = /login {
 
 </main>
 
+<h2 id="sites-deploy">站点发布：Cloudflare Pages + Worker</h2>
+<p>站点内容由论坛推送到 GitHub 私有仓库，再由 Cloudflare Pages 构建，Worker 按域名做路由与服务端鉴权。</p>
+<ol>
+<li><strong>GitHub 仓库</strong>：新建私有仓库（普通 SHA-1 仓库，名如 <code>yh-yjsd/yh-yjsd-sadscn-sites</code>），fine-grained Token 仅授予该仓库 <code>Contents: Read and write</code>；</li>
+<li><strong>服务器 .env</strong>：<code>SITES_GITHUB_TOKEN</code>、<code>SITES_REPO=yh-yjsd/yh-yjsd-sadscn-sites</code>、<code>SITES_BRANCH=main</code>、<code>SESSION_COOKIE_DOMAIN=.sadscn.com</code>，重启 forum；</li>
+<li><strong>Pages 项目</strong>：Workers &amp; Pages → Create application → 底部「Continue to Pages」→ 连接该仓库 → Framework None、Build command 留空、输出目录 <code>.</code> → 项目域名形如 <code>https://xxx.pages.dev</code>；</li>
+<li><strong>Worker</strong>：新建 Worker，粘贴 <code>deploy/worker-site.js</code>，环境变量 <code>PAGES_ORIGIN=https://xxx.pages.dev</code>、<code>FORUM_ORIGIN=https://09.sadscn.com</code>，路由 <code>*.sadscn.com/*</code>；</li>
+<li><strong>DNS</strong>：<code>*.sadscn.com</code> 加一条 A <code>192.0.2.1</code>（橙色云代理）；精确记录 09/docs90/ssh 优先于通配符；</li>
+<li><strong>验证</strong>：09 后台建站→发布→仓库出现 <code>sites/&lt;slug&gt;/index.html</code>→Pages 重新部署→访问 <code>https://&lt;slug&gt;.sadscn.com/</code>。</li>
+</ol>
+<p class="note">证书说明：Cloudflare 通用证书只覆盖一级子域（<code>*.sadscn.com</code>），因此站点域名使用 <code>&lt;slug&gt;.sadscn.com</code>，不要用 <code>&lt;slug&gt;.pages.sadscn.com</code>。</p>
+
+<h2 id="clamav">ClamAV 上传扫描（可选）</h2>
+<pre><code>apt install -y clamav clamav-daemon
+systemctl enable --now clamav-freshclam clamav-daemon
+# 首次更新病毒库由 freshclam 守护进程完成（不要手动再跑，会锁日志）
+echo 'CLAMD_ADDRESS=127.0.0.1:3310' >> /opt/forum/.env
+systemctl restart forum</code></pre>
+<p>配置后 <code>/api/upload</code> 在加密落盘前流式扫描，命中病毒返回 400；未配置时安全跳过。</p>
+
+<h2 id="offsite-backup">离站加密备份</h2>
+<pre><code>apt install -y rclone sqlite3
+rclone config   # 建 remote（如 offsite），可再建 crypt remote
+cat > /etc/forum-backup.env <<'EOF'
+FORUM_DIR=/opt/forum
+BACKUP_REMOTE=offsite:sadscn-forum-backup
+# RCLONE_CRYPT_REMOTE=offsite-crypt:sadscn-forum-backup
+RETAIN_DAYS=30
+EOF
+chmod 600 /etc/forum-backup.env
+# systemd timer 每日 03:30 执行 /opt/forum/scripts/backup_offsite.sh</code></pre>
+<p>脚本执行 SQLite 在线备份、打包 uploads 与 .env，经 rclone（建议 crypt 二次加密）上传并清理过期备份。备份密码不要放在服务器上。</p>
+
 <footer class="footer">
   <span>豆浆论坛开发者文档 · MIT License</span>
   <span>

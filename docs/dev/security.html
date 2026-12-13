@@ -258,6 +258,29 @@
 
 </main>
 
+<h2 id="site-access">站点权限模型与域名</h2>
+<table class="data">
+<thead><tr><th>访问级别</th><th>谁能看</th><th>实现</th></tr></thead>
+<tbody>
+<tr><td><code>public</code></td><td>任何人</td><td>Worker 直接放行</td></tr>
+<tr><td><code>member</code></td><td>已登录会员</td><td>Worker 转发 Cookie → <code>/api/site-auth</code></td></tr>
+<tr><td><code>contributor</code></td><td>贡献者及以上</td><td>同上，按角色判断</td></tr>
+<tr><td><code>owner</code></td><td>仅站主</td><td>同上</td></tr>
+</tbody>
+</table>
+<p><strong>判定链路</strong>：浏览器访问 <code>&lt;slug&gt;.sadscn.com</code> → Worker 取子域 slug → 调论坛 <code>/api/site-auth</code>（携带 Cookie）→ 允许则代理到 Pages 的 <code>/sites/&lt;slug&gt;/</code>，拒绝返回 403 页面。</p>
+<p><strong>Cookie 共享</strong>：为让 Worker 拿到登录态，生产环境设置 <code>SESSION_COOKIE_DOMAIN=.sadscn.com</code>，登录 Cookie 会发送到站点子域。Cookie 为 HttpOnly，站点脚本无法读取；表单写操作有 CSRF token 保护。仍建议站点只发布公开内容，不把论坛私密信息贴进站点。</p>
+<p><strong>域名与证书</strong>：站点域名是一级子域 <code>&lt;slug&gt;.sadscn.com</code>，由通用证书覆盖；自定义域名需在 Cloudflare Pages 绑定并为 Worker 增加对应路由。</p>
+<p><strong>内容边界</strong>：Pages 产物是公开静态文件（即使访问级别受限，仓库与部署仍是可被 GitHub/Cloudflare 读取的），不要在站点里放密码、密钥或仅限论坛内部的内容。</p>
+
+<h2 id="guest-and-attachment">访客 403 与附件引用鉴权</h2>
+<ul>
+<li>访客（自助注册未开通）访问除个人设置外的任何页面（包括不存在的地址）统一返回 <strong>403</strong>，不暴露内容是否存在；</li>
+<li>附件在保存帖子时记录「被哪些主题引用」（<code>attachment_topics</code>）；下载时要求至少能看到一个引用它的主题，否则 404；</li>
+<li>附件仍校验同源 Referer（防盗链），未引用附件也需登录；</li>
+<li>上传可选 ClamAV 扫描，命中直接拒绝。</li>
+</ul>
+
 <footer class="footer">
   <span>豆浆论坛开发者文档 · MIT License</span>
   <span>
