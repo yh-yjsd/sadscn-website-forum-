@@ -12,3 +12,4 @@ instance/
 audit.log
 verify-out/
 rotate-out/
+dist/
