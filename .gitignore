@@ -13,3 +13,7 @@ audit.log
 verify-out/
 rotate-out/
 dist/
+
+# 标准化补充
+*.log
+.venv/
