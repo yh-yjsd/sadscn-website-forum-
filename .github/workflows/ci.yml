@@ -17,6 +17,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 本仓库使用 SHA-256 Git 对象，默认 PR 合并 ref 无法被 checkout 获取；改为直接检出 PR 头提交。
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
